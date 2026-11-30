@@ -11,6 +11,7 @@ const { default: SystemDrawer } = await vite.ssrLoadModule('/src/components/Syst
 const { PeripheralInventory } = await vite.ssrLoadModule('/src/components/SystemDrawer.jsx')
 const { default: HackTable } = await vite.ssrLoadModule('/src/components/HackTable.jsx')
 const { default: FilterBar } = await vite.ssrLoadModule('/src/components/FilterBar.jsx')
+const { default: ReportPage } = await vite.ssrLoadModule('/src/components/ReportPage.jsx')
 const { listSystems } = await vite.ssrLoadModule('/src/api.js')
 
 function renderSystem(system) {
@@ -52,6 +53,44 @@ test('exposes peripheral type and name filters', () => {
   assert.match(html, /aria-label="Peripheral name prefix"/)
   assert.match(html, /value="printer" selected/)
   assert.match(html, /value="HP"/)
+})
+
+test('reports CPU and GPU inventories and ranks RAM and storage values', () => {
+  const gib = 1024 ** 3
+  const systems = [
+    {
+      agent_id: 'alpha', computer_name: 'alpha',
+      cpu_model: 'Ryzen', cpu_cores: 8, gpu_model: 'NVIDIA',
+      ram_bytes: 32 * gib, main_storage_size: 3 * 1024 ** 4,
+      drives: [{ total: 3 * 1024 ** 4, free: 500 * gib }],
+    },
+    {
+      agent_id: 'beta', computer_name: 'beta',
+      cpu_model: 'Ryzen', cpu_cores: 16, gpu_model: null,
+      ram_bytes: 8 * gib, main_storage_size: 1024 ** 4,
+      drives: [{ total: 1024 ** 4, free: 100 * gib }],
+    },
+    {
+      agent_id: 'gamma', computer_name: 'gamma',
+      cpu_model: 'Intel', cpu_cores: 4, gpu_model: 'NVIDIA',
+      ram_bytes: 64 * gib, drives: [{ total: 2 * 1024 ** 4, free: 0 }],
+    },
+    { agent_id: 'missing', computer_name: 'missing', ram_bytes: 0 },
+  ]
+  const html = renderToStaticMarkup(createElement(ReportPage, { systems, onSelect: () => {} }))
+  const cpuSection = html.slice(html.indexOf('MOST CPU CORES'), html.indexOf('GPU INVENTORY'))
+  const leastRamSection = html.slice(html.indexOf('LEAST RAM'), html.indexOf('LARGEST DISK CAPACITY'))
+  const diskSection = html.slice(html.indexOf('LARGEST DISK CAPACITY'), html.indexOf('MOST FREE DISK SPACE'))
+  const freeSection = html.slice(html.indexOf('MOST FREE DISK SPACE'))
+
+  assert.match(html, /Ryzen/)
+  assert.match(html, /2 systems/)
+  assert.match(html, /NVIDIA/)
+  assert.ok(cpuSection.indexOf('beta') < cpuSection.indexOf('alpha'))
+  assert.ok(leastRamSection.indexOf('beta') < leastRamSection.indexOf('alpha'))
+  assert.ok(diskSection.indexOf('alpha') < diskSection.indexOf('gamma'))
+  assert.match(freeSection, /0 GB/)
+  assert.doesNotMatch(leastRamSection, /missing/)
 })
 
 test('sends peripheral search parameters safely', async () => {

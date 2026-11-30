@@ -12,6 +12,8 @@ export default function Header({
   filter,
   setFilter,
   onShowAgents,
+  view,
+  onViewChange,
 }) {
   const [clock, setClock] = useState(new Date());
   useEffect(() => {
@@ -75,6 +77,17 @@ export default function Header({
       <div className="flex-1" />
 
       <div className="flex items-center gap-2">
+        <button
+          onClick={() => onViewChange(view === "reports" ? "systems" : "reports")}
+          className="text-xs px-2 py-3 border hover:opacity-80 cursor-pointer"
+          style={{
+            borderColor: view === "reports" ? "var(--green)" : "var(--border-bright)",
+            color: view === "reports" ? "var(--green)" : "var(--fg-dim)",
+          }}
+          aria-label={view === "reports" ? "Show systems" : "Show reports"}
+        >
+          {view === "reports" ? "SYSTEMS" : "REPORTS"}
+        </button>
         <button
           onClick={onShowAgents}
           className="text-xs px-2 py-3 border hover:opacity-80 cursor-pointer"

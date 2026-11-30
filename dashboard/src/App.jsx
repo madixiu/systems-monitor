@@ -7,6 +7,7 @@ import FilterBar from "./components/FilterBar";
 import HackTable from "./components/HackTable";
 import SystemDrawer from "./components/SystemDrawer";
 import AgentsPanel from "./components/AgentsPanel";
+import ReportPage from "./components/ReportPage";
 
 const LS_KEY = "pak-monitor-api-key";
 const LS_THEME = "pak-monitor-theme";
@@ -31,6 +32,7 @@ export default function App() {
   const [pendingRefresh, setPendingRefresh] = useState({});
   const [flashSet, setFlashSet] = useState({});
   const [showAgents, setShowAgents] = useState(false);
+  const [view, setView] = useState("systems");
   const [inventoryRevision, setInventoryRevision] = useState(0);
   const [peripheralSearch, setPeripheralSearch] = useState({ ids: null, error: null });
 
@@ -352,6 +354,8 @@ export default function App() {
         setTheme={setTheme}
         onLogout={logout}
         onShowAgents={() => setShowAgents(true)}
+        view={view}
+        onViewChange={setView}
       />
       <FilterBar
         filter={filter}
@@ -365,25 +369,33 @@ export default function App() {
         </div>
       )}
       <div className="flex-1 overflow-hidden">
-        <HackTable
-          systems={sorted}
-          selected={selected}
-          onSelect={setSelected}
-          calendar={calendar}
-          pendingRefresh={pendingRefresh}
-          flashSet={flashSet}
-          sort={sort}
-          onSort={handleSort}
-        />
+        {view === "reports" ? (
+          <ReportPage systems={filtered} onSelect={setSelected} />
+        ) : (
+          <HackTable
+            systems={sorted}
+            selected={selected}
+            onSelect={setSelected}
+            calendar={calendar}
+            pendingRefresh={pendingRefresh}
+            flashSet={flashSet}
+            sort={sort}
+            onSort={handleSort}
+          />
+        )}
       </div>
       <div
         className="px-4 py-1 text-[10px] border-t flex justify-between"
         style={{ borderColor: "var(--border)", color: "var(--fg-mute)" }}
       >
-        <span>
-          {filtered.length} / {systems.length} systems · sort{" "}
-          {sort.key} {sort.dir === "asc" ? "▲" : "▼"}
-        </span>
+        {view === "reports" ? (
+          <span>{filtered.length} / {systems.length} systems · hardware report</span>
+        ) : (
+          <span>
+            {filtered.length} / {systems.length} systems · sort{" "}
+            {sort.key} {sort.dir === "asc" ? "▲" : "▼"}
+          </span>
+        )}
         <span>PAK://MONITOR v0.1</span>
       </div>
       <SystemDrawer
