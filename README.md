@@ -111,6 +111,8 @@ In production, set `VITE_API_URL` to the browser-accessible API origin when buil
 
 The dashboard's event stream is a persistent connection shared by updates from all agents. It sends a keepalive comment every 15 seconds when idle; heartbeat events arrive whenever any agent reports in, so the stream's event frequency is not the heartbeat interval of a single agent.
 
+Use the palette selector in the dashboard header to choose a theme, including the original terminal themes, Dracula, Nord, Gruvbox, Tokyo Night, Catppuccin Mocha, One Dark, Solarized Dark, Monokai, and GitHub Dark. The selection is saved in the browser.
+
 ## Deployment
 
 For production, run the server as a managed service, use PostgreSQL with appropriate backups, and place a reverse proxy in front of the API and dashboard. Bind the server to loopback when the proxy is on the same host, and configure TLS at the proxy. Restrict network access to only the required services.

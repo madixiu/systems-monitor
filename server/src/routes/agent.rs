@@ -258,6 +258,16 @@ pub async fn ingest(
         .collect();
 
     let mut tx = state.pool.begin().await?;
+    let active_agent: Option<(Uuid,)> = sqlx::query_as(
+        "SELECT agent_id FROM agents WHERE agent_id = $1 AND revoked_at IS NULL FOR SHARE"
+    )
+    .bind(agent_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if active_agent.is_none() {
+        return Err(AppError::Unauthorized("invalid agent token"));
+    }
+
     sqlx::query(
         r#"INSERT INTO systems (
               agent_id, computer_name, fqdn, domain, ip_addresses, mac_addresses,

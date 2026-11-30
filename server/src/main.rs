@@ -51,7 +51,7 @@ async fn main() -> Result<()> {
         .route("/api/v1/agent/heartbeat", post(routes::agent::heartbeat))
         .route("/api/v1/agent/ingest",    post(routes::agent::ingest))
         .route("/api/v1/systems",         get(routes::dashboard::list))
-        .route("/api/v1/systems/:id",     get(routes::dashboard::get_one))
+        .route("/api/v1/systems/:id",     get(routes::dashboard::get_one).delete(routes::dashboard::remove_system))
         .route("/api/v1/systems/:id/force-refresh", post(routes::dashboard::force_refresh))
         .route("/api/v1/systems/:id/maintenance",   post(routes::dashboard::set_maintenance))
         .route("/api/v1/systems/:id/notes",

@@ -10,3 +10,4 @@ agent/agent.toml.local
 node_modules/
 dist/
 server.toml
+/deploy.sh

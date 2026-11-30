@@ -5,6 +5,7 @@ const MAX_ROWS = 5;
 export default function ReportPage({ systems, onSelect }) {
   const cpuModels = groupByModel(systems, "cpu_model");
   const gpuModels = groupByModel(systems, "gpu_model");
+  const duplicateMacs = findDuplicateMacs(systems);
   const cpuLeaders = systems
     .filter((system) => Number.isFinite(system.cpu_cores) && system.cpu_cores > 0)
     .slice()
@@ -49,6 +50,10 @@ export default function ReportPage({ systems, onSelect }) {
       </div>
 
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+        <ReportSection title="DUPLICATE MAC ADDRESSES" subtitle="Exact addresses, normalized across case and separators">
+          <MacDuplicateList groups={duplicateMacs} onSelect={onSelect} />
+        </ReportSection>
+
         <ReportSection title="CPU MODEL INVENTORY" subtitle="Processor models by number of systems">
           <RankList
             items={cpuModels}
@@ -129,6 +134,33 @@ function groupByModel(systems, field) {
   return [...groups.values()].sort((a, b) => b.count - a.count || a.model.localeCompare(b.model));
 }
 
+function findDuplicateMacs(systems) {
+  const groups = new Map();
+  for (const system of systems) {
+    const addresses = new Set(
+      (system.mac_addresses || [])
+        .map(normalizeMacAddress)
+        .filter(Boolean)
+    );
+    for (const address of addresses) {
+      const group = groups.get(address) || new Map();
+      group.set(system.agent_id, system);
+      groups.set(address, group);
+    }
+  }
+  return [...groups.entries()]
+    .filter(([, hosts]) => hosts.size > 1)
+    .map(([address, hosts]) => ({ address, systems: [...hosts.values()] }))
+    .sort((a, b) => b.systems.length - a.systems.length || a.address.localeCompare(b.address));
+}
+
+function normalizeMacAddress(address) {
+  if (typeof address !== "string") return null;
+  const normalized = address.trim().replace(/[:.-]/g, "").toLowerCase();
+  if (!/^[0-9a-f]{12}$/.test(normalized)) return null;
+  return normalized.match(/.{2}/g).join(":");
+}
+
 function modelOf(model) {
   return typeof model === "string" ? model.trim() : "";
 }
@@ -177,6 +209,45 @@ function ReportSection({ title, subtitle, children }) {
       </div>
       <div className="p-2">{children}</div>
     </section>
+  );
+}
+
+function MacDuplicateList({ groups, onSelect }) {
+  if (groups.length === 0) {
+    return <div className="px-2 py-3 text-xs" style={{ color: "var(--fg-mute)" }}>No duplicate MAC addresses found</div>;
+  }
+
+  return (
+    <div className="space-y-1">
+      {groups.map((group, index) => (
+        <div
+          key={group.address}
+          className="border-b px-2 py-2 last:border-b-0"
+          style={{ borderColor: "var(--border)", background: index % 2 === 0 ? "var(--bg-row)" : "var(--bg-row-alt)" }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-xs">{group.address}</span>
+            <span className="text-[10px]" style={{ color: "var(--amber)" }}>
+              {group.systems.length} systems
+            </span>
+          </div>
+          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+            {group.systems.map((system) => (
+              <button
+                key={system.agent_id}
+                type="button"
+                onClick={() => onSelect(system.agent_id)}
+                className="text-[10px] hover:underline"
+                style={{ color: "var(--fg-dim)" }}
+                title={`Open ${nameOf(system)}`}
+              >
+                {nameOf(system)}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 

@@ -11,8 +11,9 @@ const { default: SystemDrawer } = await vite.ssrLoadModule('/src/components/Syst
 const { PeripheralInventory } = await vite.ssrLoadModule('/src/components/SystemDrawer.jsx')
 const { default: HackTable } = await vite.ssrLoadModule('/src/components/HackTable.jsx')
 const { default: FilterBar } = await vite.ssrLoadModule('/src/components/FilterBar.jsx')
+const { default: Header } = await vite.ssrLoadModule('/src/components/Header.jsx')
 const { default: ReportPage } = await vite.ssrLoadModule('/src/components/ReportPage.jsx')
-const { listSystems } = await vite.ssrLoadModule('/src/api.js')
+const { listSystems, removeSystem } = await vite.ssrLoadModule('/src/api.js')
 
 function renderSystem(system) {
   return renderToStaticMarkup(createElement(SystemDrawer, {
@@ -44,6 +45,12 @@ test('shows peripheral inventory and distinguishes unavailable from empty', () =
   assert.match(html, /availability is not verified/)
 })
 
+test('offers system removal with an explicit revoke warning', () => {
+  const html = renderSystem({})
+  assert.match(html, />REMOVE<\/button>/)
+  assert.match(html, /Permanently remove this system and revoke its agent token/)
+})
+
 test('exposes peripheral type and name filters', () => {
   const html = renderToStaticMarkup(createElement(FilterBar, {
     filter: { q: '', domain: '', os: '', state: 'all', peripheralKind: 'printer', peripheralName: 'HP' },
@@ -53,6 +60,19 @@ test('exposes peripheral type and name filters', () => {
   assert.match(html, /aria-label="Peripheral name prefix"/)
   assert.match(html, /value="printer" selected/)
   assert.match(html, /value="HP"/)
+})
+
+test('exposes existing and new themes and shows the selected theme', () => {
+  const html = renderToStaticMarkup(createElement(Header, {
+    stats: { online: 0, offline: 0, maintenance: 0 },
+    theme: 'dracula', calendar: 'gregorian',
+  }))
+  assert.match(html, /aria-label="Choose theme"/)
+  assert.match(html, /value="dark"/)
+  assert.match(html, /value="light"/)
+  assert.match(html, /value="dracula" selected/)
+  assert.match(html, /Tokyo Night/)
+  assert.match(html, /Catppuccin Mocha/)
 })
 
 test('reports CPU and GPU inventories and ranks RAM and storage values', () => {
@@ -91,6 +111,42 @@ test('reports CPU and GPU inventories and ranks RAM and storage values', () => {
   assert.ok(diskSection.indexOf('alpha') < diskSection.indexOf('gamma'))
   assert.match(freeSection, /0 GB/)
   assert.doesNotMatch(leastRamSection, /missing/)
+})
+
+test('finds exact duplicate MACs across systems after normalizing separators and case', () => {
+  const systems = [
+    {
+      agent_id: 'alpha', computer_name: 'alpha',
+      mac_addresses: ['AA-BB-CC-DD-EE-FF', 'aa:bb:cc:dd:ee:ff'],
+    },
+    { agent_id: 'beta', computer_name: 'beta', mac_addresses: ['aabb.ccdd.eeff'] },
+    { agent_id: 'near', computer_name: 'near', mac_addresses: ['aa:bb:cc:dd:ee:f0'] },
+  ]
+  const html = renderToStaticMarkup(createElement(ReportPage, { systems, onSelect: () => {} }))
+  const macSection = html.slice(html.indexOf('DUPLICATE MAC ADDRESSES'), html.indexOf('CPU MODEL INVENTORY'))
+
+  assert.match(macSection, /aa:bb:cc:dd:ee:ff/)
+  assert.match(macSection, /2 systems/)
+  assert.match(macSection, /alpha/)
+  assert.match(macSection, /beta/)
+  assert.doesNotMatch(macSection, /near/)
+})
+
+test('removes a system using the authenticated DELETE endpoint', async () => {
+  const originalFetch = globalThis.fetch
+  let request
+  globalThis.fetch = async (input, options) => {
+    request = { input, options }
+    return { ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), json: async () => ({ ok: true }) }
+  }
+  try {
+    await removeSystem('test-key', 'agent-1')
+    assert.match(request.input, /\/api\/v1\/systems\/agent-1$/)
+    assert.equal(request.options.method, 'DELETE')
+    assert.equal(request.options.headers['X-API-Key'], 'test-key')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
 
 test('sends peripheral search parameters safely', async () => {

@@ -333,6 +333,24 @@ export default function App() {
     }
   }
 
+  function afterRemoval(agentId) {
+    setSystems((current) => current.filter((system) => system.agent_id !== agentId));
+    setPendingRefresh((current) => {
+      if (!current[agentId]) return current;
+      const next = { ...current };
+      delete next[agentId];
+      return next;
+    });
+    setFlashSet((current) => {
+      if (!current[agentId]) return current;
+      const next = { ...current };
+      delete next[agentId];
+      return next;
+    });
+    setSelected((current) => current === agentId ? null : current);
+    setInventoryRevision((value) => value + 1);
+  }
+
   function handleSort(key) {
     setSort((s) =>
       s.key === key
@@ -406,6 +424,7 @@ export default function App() {
         calendar={calendar}
         onMutated={afterMutation}
         onForceRefresh={markRefresh}
+        onRemoved={afterRemoval}
       />
       {showAgents && (
         <AgentsPanel

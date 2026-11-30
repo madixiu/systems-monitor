@@ -29,6 +29,10 @@ export async function getSystem(key, id) {
   return apiFetch(`/api/v1/systems/${id}`, key)
 }
 
+export async function removeSystem(key, id) {
+  return apiFetch(`/api/v1/systems/${id}`, key, { method: 'DELETE' })
+}
+
 export async function getStats(key) {
   return apiFetch('/api/v1/stats', key)
 }

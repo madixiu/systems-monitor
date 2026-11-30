@@ -115,6 +115,48 @@ pub async fn get_one(
     row.map(|SqlJson(v)| Json(v)).ok_or(AppError::NotFound)
 }
 
+pub async fn remove_system(
+    State(state): State<AppState>,
+    _auth: ApiAuth,
+    Path(agent_id): Path<Uuid>,
+) -> Result<Json<Value>, AppError> {
+    let mut tx = state.pool.begin().await?;
+    let agent: Option<(Uuid,)> = sqlx::query_as(
+        "SELECT agent_id FROM agents WHERE agent_id = $1 FOR UPDATE"
+    )
+    .bind(agent_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if agent.is_none() {
+        return Err(AppError::NotFound);
+    }
+
+    let system: Option<(Uuid,)> = sqlx::query_as(
+        "SELECT agent_id FROM systems WHERE agent_id = $1 FOR UPDATE"
+    )
+    .bind(agent_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if system.is_none() {
+        return Err(AppError::NotFound);
+    }
+
+    sqlx::query(
+        "UPDATE agents SET revoked_at = COALESCE(revoked_at, now()) WHERE agent_id = $1"
+    )
+    .bind(agent_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM systems WHERE agent_id = $1")
+        .bind(agent_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+
+    tracing::warn!(%agent_id, "system removed and agent token revoked");
+    Ok(Json(json!({ "ok": true, "agent_revoked": true })))
+}
+
 pub async fn force_refresh(
     State(state): State<AppState>,
     _auth: ApiAuth,

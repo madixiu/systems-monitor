@@ -1,5 +1,20 @@
 import { useEffect, useState } from "react";
+import { Palette } from "lucide-react";
 import PakLogo from "./PakLogo";
+
+const themes = [
+  ["dark", "Terminal Dark"],
+  ["light", "Terminal Light"],
+  ["dracula", "Dracula"],
+  ["nord", "Nord"],
+  ["gruvbox", "Gruvbox Dark"],
+  ["tokyo-night", "Tokyo Night"],
+  ["catppuccin-mocha", "Catppuccin Mocha"],
+  ["one-dark", "One Dark"],
+  ["solarized-dark", "Solarized Dark"],
+  ["monokai", "Monokai"],
+  ["github-dark", "GitHub Dark"],
+];
 
 export default function Header({
   stats,
@@ -29,7 +44,7 @@ export default function Header({
 
   return (
     <div
-      className="flex items-center gap-4 px-4 py-2 border-b"
+      className="flex flex-wrap items-center gap-4 px-4 py-2 border-b"
       style={{ borderColor: "var(--border)", background: "var(--bg-panel)" }}
     >
       <div className="font-bold glow text-base whitespace-nowrap flex items-center gap-2">
@@ -112,17 +127,27 @@ export default function Header({
         >
           {calendar === "gregorian" ? "GREG" : "JALALI"}
         </button>
-        <button
-          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-          className="text-2xl px-3 py-1 border hover:opacity-80 cursor-pointer"
+        <label
+          className="flex items-center gap-2 px-2 py-2 border"
           style={{
             borderColor: "var(--border-bright)",
             color: "var(--fg-dim)",
           }}
-          title="Toggle theme"
+          title="Choose theme"
         >
-          {theme === "dark" ? "☀" : "☾"}
-        </button>
+          <Palette size={18} aria-hidden="true" />
+          <select
+            aria-label="Choose theme"
+            value={theme}
+            onChange={(event) => setTheme(event.target.value)}
+            className="text-xs cursor-pointer"
+            style={{ background: "var(--bg-panel)", color: "var(--fg)" }}
+          >
+            {themes.map(([value, name]) => (
+              <option key={value} value={value}>{name}</option>
+            ))}
+          </select>
+        </label>
         <button
           onClick={onLogout}
           className="text-2xl px-3 py-1 border hover:opacity-80 cursor-pointer"

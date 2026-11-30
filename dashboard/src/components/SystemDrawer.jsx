@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { fmtBytes, fmtDate, fmtUptime, userSessionStatus } from "../lib/format";
-import { forceRefresh, setMaintenance, listNotes, addNote } from "../api";
+import { forceRefresh, setMaintenance, listNotes, addNote, removeSystem } from "../api";
 import {
   Monitor,
   Globe,
@@ -24,7 +24,8 @@ import {
   Wrench,
   RefreshCw,
   Printer,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Trash2
 } from "lucide-react";
 
 // --- COPY TEXT COMPONENT (WITH HTTP FALLBACK) ---
@@ -83,12 +84,14 @@ export default function SystemDrawer({
   calendar,
   onMutated,
   onForceRefresh,
+  onRemoved,
 }) {
   const [notes, setNotes] = useState([]);
   const [newNote, setNewNote] = useState("");
   const [tab, setTab] = useState("overview");
   const [busy, setBusy] = useState(false);
   const [swFilter, setSwFilter] = useState("");
+  const [actionError, setActionError] = useState("");
 
   useEffect(() => {
     if (!agentId) return;
@@ -96,6 +99,10 @@ export default function SystemDrawer({
       .then((r) => setNotes(r.items || []))
       .catch(() => setNotes([]));
   }, [agentId, apiKey]);
+
+  useEffect(() => {
+    setActionError("");
+  }, [agentId]);
 
   async function doRefresh() {
     if (!agentId) return;
@@ -129,6 +136,25 @@ export default function SystemDrawer({
       setNewNote("");
       const r = await listNotes(apiKey, agentId);
       setNotes(r.items || []);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function doRemove() {
+    if (!agentId || !sys) return;
+    const name = sys.computer_name || agentId;
+    if (!window.confirm(
+      `Remove ${name} from inventory?\n\nThis permanently deletes its system record and notes, revokes its agent token, and leaves the agent listed as revoked. This cannot be undone.`
+    )) return;
+
+    setBusy(true);
+    setActionError("");
+    try {
+      await removeSystem(apiKey, agentId);
+      onRemoved(agentId);
+    } catch (error) {
+      setActionError(error.message);
     } finally {
       setBusy(false);
     }
@@ -210,10 +236,25 @@ export default function SystemDrawer({
             >
               {sys.maintenance ? "✓ IN MAINTENANCE" : "⚙ MAINTENANCE"}
             </button>
+            <button
+              onClick={doRemove}
+              disabled={busy}
+              className="px-2 py-1 border hover:opacity-80 flex items-center gap-1 disabled:opacity-50"
+              style={{ borderColor: "var(--red)", color: "var(--red)" }}
+              title="Permanently remove this system and revoke its agent token"
+            >
+              <Trash2 size={12} />
+              REMOVE
+            </button>
             <div className="flex-1" />
             <span style={{ color: "var(--fg-mute)" }}>
               SEEN {fmtDate(sys.last_seen, calendar)}
             </span>
+          </div>
+        )}
+        {actionError && (
+          <div role="alert" className="border-b px-4 py-2 text-xs" style={{ borderColor: "var(--border)", color: "var(--red)" }}>
+            ACTION FAILED: {actionError}
           </div>
         )}
 
