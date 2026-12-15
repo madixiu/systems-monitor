@@ -5,6 +5,9 @@ import PakLogo from "./PakLogo";
 const themes = [
   ["dark", "Terminal Dark"],
   ["light", "Terminal Light"],
+  ["porcelain", "Porcelain"],
+  ["sage", "Sage"],
+  ["rosewater", "Rosewater"],
   ["dracula", "Dracula"],
   ["nord", "Nord"],
   ["gruvbox", "Gruvbox Dark"],
