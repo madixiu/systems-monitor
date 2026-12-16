@@ -3,11 +3,30 @@ import { Palette } from "lucide-react";
 import PakLogo from "./PakLogo";
 
 const themes = [
+  // Core
   ["dark", "Terminal Dark"],
   ["light", "Terminal Light"],
+
+  // Light themes
   ["porcelain", "Porcelain"],
   ["sage", "Sage"],
   ["rosewater", "Rosewater"],
+  ["solarized-light", "Solarized Light"],
+  ["github-light", "GitHub Light"],
+  ["catppuccin-latte", "Catppuccin Latte"],
+  ["nord-light", "Nord Light"],
+  ["gruvbox-light", "Gruvbox Light"],
+  ["tokyo-night-light", "Tokyo Night Light"],
+  ["rose-pine-dawn", "Rosé Pine Dawn"],
+  ["everforest-light", "Everforest Light"],
+  ["ayu-light", "Ayu Light"],
+  ["kanagawa-lotus", "Kanagawa Lotus"],
+  ["material-light", "Material Light"],
+  ["one-light", "One Light"],
+  ["dracula-light", "Dracula Light"],
+  ["alucard", "Alucard"],
+
+  // Dark themes
   ["dracula", "Dracula"],
   ["nord", "Nord"],
   ["gruvbox", "Gruvbox Dark"],
@@ -107,6 +126,31 @@ export default function Header({
           {view === "reports" ? "SYSTEMS" : "REPORTS"}
         </button>
         <button
+          onClick={() => onViewChange(view === "monitors" ? "systems" : "monitors")}
+          className="text-xs px-2 py-3 border hover:opacity-80 cursor-pointer"
+          style={{
+            borderColor: view === "monitors" ? "var(--green)" : "var(--border-bright)",
+            color: view === "monitors" ? "var(--green)" : "var(--fg-dim)",
+          }}
+          aria-label={view === "monitors" ? "Show systems" : "Show monitors"}
+        >
+          {view === "monitors" ? "SYSTEMS" : "MONITORS"}
+        </button>
+        {["printers", "scanners"].map((item) => (
+          <button
+            key={item}
+            onClick={() => onViewChange(view === item ? "systems" : item)}
+            className="text-xs px-2 py-3 border hover:opacity-80 cursor-pointer"
+            style={{
+              borderColor: view === item ? "var(--green)" : "var(--border-bright)",
+              color: view === item ? "var(--green)" : "var(--fg-dim)",
+            }}
+            aria-label={view === item ? "Show systems" : `Show ${item}`}
+          >
+            {view === item ? "SYSTEMS" : item.toUpperCase()}
+          </button>
+        ))}
+        <button
           onClick={onShowAgents}
           className="text-xs px-2 py-3 border hover:opacity-80 cursor-pointer"
           style={{
@@ -146,9 +190,21 @@ export default function Header({
             className="text-xs cursor-pointer"
             style={{ background: "var(--bg-panel)", color: "var(--fg)" }}
           >
-            {themes.map(([value, name]) => (
-              <option key={value} value={value}>{name}</option>
-            ))}
+            <optgroup label="Core">
+              {themes.slice(0, 2).map(([value, name]) => (
+                <option key={value} value={value}>{name}</option>
+              ))}
+            </optgroup>
+            <optgroup label="Light">
+              {themes.slice(2, 18).map(([value, name]) => (
+                <option key={value} value={value}>{name}</option>
+              ))}
+            </optgroup>
+            <optgroup label="Dark">
+              {themes.slice(18).map(([value, name]) => (
+                <option key={value} value={value}>{name}</option>
+              ))}
+            </optgroup>
           </select>
         </label>
         <button

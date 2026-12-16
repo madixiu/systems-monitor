@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { API_URL, listSystems, getStats } from "./api";
-import { currentLiveState } from "./lib/format";
+import { currentLiveState, osFilterGroup } from "./lib/format";
+import { matchesVisiblePeripheral } from "./lib/peripherals";
 import KeyGate from "./components/KeyGate";
 import Header from "./components/Header";
 import FilterBar from "./components/FilterBar";
@@ -8,6 +9,7 @@ import HackTable from "./components/HackTable";
 import SystemDrawer from "./components/SystemDrawer";
 import AgentsPanel from "./components/AgentsPanel";
 import ReportPage from "./components/ReportPage";
+import MonitorsPage from "./components/MonitorsPage";
 
 const LS_KEY = "pak-monitor-api-key";
 const LS_THEME = "pak-monitor-theme";
@@ -197,7 +199,8 @@ export default function App() {
   const oses = useMemo(() => {
     const s = new Set();
     systems.forEach((x) => {
-      if (x.os_name) s.add(x.os_name);
+      const group = osFilterGroup(x);
+      if (group) s.add(group);
     });
     return Array.from(s).sort();
   }, [systems]);
@@ -206,6 +209,8 @@ export default function App() {
     const q = filter.q.trim().toLowerCase();
     return currentSystems.filter((s) => {
       if ((filter.peripheralKind || filter.peripheralName.trim()) && !peripheralSearch.ids?.has(s.agent_id)) return false;
+      if ((filter.peripheralKind || filter.peripheralName.trim()) &&
+          !matchesVisiblePeripheral(s.peripherals, filter.peripheralKind, filter.peripheralName)) return false;
       if (q) {
         const hay = [
           s.computer_name,
@@ -220,7 +225,7 @@ export default function App() {
         if (!hay.includes(q)) return false;
       }
       if (filter.domain && s.domain !== filter.domain) return false;
-      if (filter.os && s.os_name !== filter.os) return false;
+      if (filter.os && osFilterGroup(s) !== filter.os) return false;
       if (filter.state !== "all") {
         if (filter.state === "maintenance" && !s.maintenance) return false;
         if (filter.state === "online") {
@@ -389,6 +394,13 @@ export default function App() {
       <div className="flex-1 overflow-hidden">
         {view === "reports" ? (
           <ReportPage systems={filtered} onSelect={setSelected} />
+        ) : ["monitors", "printers", "scanners"].includes(view) ? (
+          <MonitorsPage
+            key={view}
+            kind={{ monitors: "monitor", printers: "printer", scanners: "imaging" }[view]}
+            systems={sorted}
+            onSelect={setSelected}
+          />
         ) : (
           <HackTable
             systems={sorted}
@@ -408,6 +420,8 @@ export default function App() {
       >
         {view === "reports" ? (
           <span>{filtered.length} / {systems.length} systems · hardware report</span>
+        ) : ["monitors", "printers", "scanners"].includes(view) ? (
+          <span>{filtered.length} / {systems.length} systems · {view} inventory</span>
         ) : (
           <span>
             {filtered.length} / {systems.length} systems · sort{" "}

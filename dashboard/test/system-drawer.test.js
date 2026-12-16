@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
-import { currentLiveState, fmtUptime, userSessionStatus } from '../src/lib/format.js'
+import { currentLiveState, fmtUptime, osFilterGroup, userSessionStatus } from '../src/lib/format.js'
 
 const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
 after(() => vite.close())
@@ -13,6 +13,8 @@ const { default: HackTable } = await vite.ssrLoadModule('/src/components/HackTab
 const { default: FilterBar } = await vite.ssrLoadModule('/src/components/FilterBar.jsx')
 const { default: Header } = await vite.ssrLoadModule('/src/components/Header.jsx')
 const { default: ReportPage } = await vite.ssrLoadModule('/src/components/ReportPage.jsx')
+const { default: MonitorsPage, sortByMonitorCount, sortByPeripheralCount, normalizePrinterName, printerConnection } = await vite.ssrLoadModule('/src/components/MonitorsPage.jsx')
+const { matchesVisiblePeripheral, visiblePeripherals } = await vite.ssrLoadModule('/src/lib/peripherals.js')
 const { listSystems, removeSystem } = await vite.ssrLoadModule('/src/api.js')
 
 function renderSystem(system) {
@@ -62,6 +64,63 @@ test('exposes peripheral type and name filters', () => {
   assert.match(html, /value="HP"/)
 })
 
+test('groups Windows editions by version and Linux distributions together', () => {
+  for (const name of ['Microsoft Windows 10 Pro', 'Windows 10 Enterprise LTSC', 'Windows 10 Home']) {
+    assert.equal(osFilterGroup({ os_name: name, platform: 'Windows' }), 'Windows 10')
+  }
+  assert.equal(osFilterGroup({ os_name: 'Windows 11 Pro' }), 'Windows 11')
+  assert.equal(osFilterGroup({ os_name: 'Windows 8.1 Enterprise' }), 'Windows 8.1')
+  assert.equal(osFilterGroup({ os_name: 'Microsoft Windows Server 2022 Datacenter' }), 'Windows Server 2022')
+  assert.equal(osFilterGroup({ os_name: 'Windows Server 2008 R2 Standard' }), 'Windows Server 2008 R2')
+  assert.equal(osFilterGroup({ os_name: 'Ubuntu 24.04 LTS', platform: 'Linux' }), 'Linux')
+  assert.equal(osFilterGroup({ os_name: 'Debian GNU/Linux 12' }), 'Linux')
+  assert.equal(osFilterGroup({ platform: 'Linux' }), 'Linux')
+  assert.equal(osFilterGroup({ os_name: 'FreeBSD 14' }), 'FreeBSD 14')
+  assert.equal(osFilterGroup({}), '')
+  const systems = [
+    { os_name: 'Windows 10 Pro' },
+    { os_name: 'Windows 10 Enterprise LTSC' },
+    { os_name: 'Windows 11 Pro' },
+    { os_name: 'Ubuntu 24.04 LTS', platform: 'Linux' },
+  ]
+  assert.deepEqual([...new Set(systems.map(osFilterGroup))], ['Windows 10', 'Windows 11', 'Linux'])
+  assert.equal(systems.filter((system) => osFilterGroup(system) === 'Windows 10').length, 2)
+})
+
+test('shows accessible state buttons and grouped OS choices', () => {
+  const html = renderToStaticMarkup(createElement(FilterBar, {
+    filter: { q: '', domain: '', os: 'Windows 10', state: 'online', peripheralKind: '', peripheralName: '' },
+    setFilter: () => {}, domains: [], oses: ['Linux', 'Windows 10', 'Windows 11'],
+  }))
+  assert.match(html, /aria-label="Filter by system state"/)
+  assert.match(html, /aria-pressed="true"[^>]*>.*?Online/)
+  assert.equal((html.match(/aria-pressed="false"/g) || []).length, 3)
+  assert.match(html, /aria-label="Operating system"/)
+  assert.match(html, /value="Windows 10"[^>]* selected/)
+  assert.match(html, /Linux/)
+})
+
+test('state buttons and OS selector update the active filters', () => {
+  let filter = { q: '', domain: '', os: '', state: 'all', peripheralKind: '', peripheralName: '' }
+  const tree = FilterBar({
+    filter, setFilter: (update) => { filter = update(filter) }, domains: [], oses: ['Windows 10'],
+  })
+  function descendants(node) {
+    if (!node || typeof node !== 'object') return []
+    return [node, ...Array.from([node.props?.children].flat(Infinity)).flatMap(descendants)]
+  }
+  const nodes = descendants(tree)
+  const online = nodes.find((node) => node.type === 'button' && node.props.children.includes('Online'))
+  online.props.onClick()
+  assert.equal(filter.state, 'online')
+  const all = nodes.find((node) => node.type === 'button' && node.props.children.includes('All'))
+  all.props.onClick()
+  assert.equal(filter.state, 'all')
+  const os = nodes.find((node) => node.props?.['aria-label'] === 'Operating system')
+  os.props.onChange({ target: { value: 'Windows 10' } })
+  assert.equal(filter.os, 'Windows 10')
+})
+
 test('exposes existing and new themes and shows the selected theme', () => {
   const html = renderToStaticMarkup(createElement(Header, {
     stats: { online: 0, offline: 0, maintenance: 0 },
@@ -73,6 +132,179 @@ test('exposes existing and new themes and shows the selected theme', () => {
   assert.match(html, /value="dracula" selected/)
   assert.match(html, /Tokyo Night/)
   assert.match(html, /Catppuccin Mocha/)
+})
+
+test('shows monitor inventory by system and last console user', () => {
+  const systems = [
+    { agent_id: 'a', computer_name: 'Alpha', console_user: 'alice', peripherals: { devices: [
+      { kind: 'monitor', name: 'Display A', manufacturer: 'Acme', resolution: '1920x1080', serial: '123' },
+      { kind: 'monitor', name: 'Display B' },
+      { kind: 'imaging', name: 'Scanner' },
+    ] } },
+    { agent_id: 'b', computer_name: 'Beta', peripherals: { devices: [] } },
+    { agent_id: 'c', computer_name: 'Gamma', peripherals: null },
+  ]
+  const html = renderToStaticMarkup(createElement(MonitorsPage, { systems, onSelect: () => {} }))
+  for (const value of ['Alpha', 'alice', 'Display A', 'Display B', 'Acme', '1920x1080', 'S/N 123', 'None reported', 'Inventory unavailable', 'Gamma']) {
+    assert.ok(html.includes(value), value)
+  }
+  assert.doesNotMatch(html, /Scanner/)
+  assert.match(renderToStaticMarkup(createElement(MonitorsPage, { systems: [], onSelect: () => {} })), /No systems match/)
+})
+
+test('offers monitor navigation without removing reports', () => {
+  const props = { stats: { online: 0, offline: 0, maintenance: 0 }, theme: 'dark', calendar: 'gregorian' }
+  const html = renderToStaticMarkup(createElement(Header, { ...props, view: 'systems' }))
+  assert.match(html, /aria-label="Show monitors"/)
+  assert.match(html, /aria-label="Show reports"/)
+  const selected = renderToStaticMarkup(createElement(Header, { ...props, view: 'monitors' }))
+  assert.match(selected, /aria-label="Show systems"/)
+})
+
+test('sorts monitor counts in both directions with unavailable inventory last', () => {
+  const systems = [
+    { agent_id: 'unknown', peripherals: null },
+    { agent_id: 'two', peripherals: { devices: [{ kind: 'monitor' }, { kind: 'imaging' }, { kind: 'monitor' }] } },
+    { agent_id: 'zero', peripherals: { devices: [{ kind: 'imaging' }] } },
+    { agent_id: 'one', peripherals: { devices: [{ kind: 'monitor' }] } },
+    { agent_id: 'missing', peripherals: { devices: null } },
+  ]
+  const ids = (items) => items.map((item) => item.agent_id)
+  assert.deepEqual(ids(sortByMonitorCount(systems, 'desc')), ['two', 'one', 'zero', 'unknown', 'missing'])
+  assert.deepEqual(ids(sortByMonitorCount(systems, 'asc')), ['zero', 'one', 'two', 'unknown', 'missing'])
+  assert.deepEqual(ids(systems), ['unknown', 'two', 'zero', 'one', 'missing'])
+  const html = renderToStaticMarkup(createElement(MonitorsPage, { systems, onSelect: () => {} }))
+  assert.match(html, /aria-sort="none"/)
+  assert.match(html, /Sort by number of monitors/)
+  assert.match(html, /2 monitors/)
+  assert.match(html, /1 monitor/)
+})
+
+test('normalizes printer names and classifies reported connection evidence', () => {
+  const host = { computer_name: 'workstation', fqdn: 'workstation.example.com' }
+  const wsd = 'HP LaserJet MFP M227fdw (E2C68A) (WSD-62473798-d21c-4a1a-b64d-3b709280b6c7, Microsoft IPP Class Driver)'
+  const usb = 'HP Laser MFP 131 133 135-138 (USB002, HP Laser MFP 131 133 135-138)'
+  const epson = 'EPSON LQ-2180 ESC/P2 (USB001, EPSON LQ-2180 ESC/P2)'
+  assert.equal(normalizePrinterName(wsd), 'HP LaserJet MFP M227fdw')
+  assert.equal(normalizePrinterName(usb), 'HP Laser MFP 131 133 135-138')
+  assert.equal(normalizePrinterName(epson), 'EPSON LQ-2180 ESC/P2')
+  assert.equal(printerConnection({ name: wsd }, host), 'NETWORK')
+  assert.equal(printerConnection({ name: usb }, host), 'USB')
+  assert.equal(printerConnection({ name: epson }, host), 'USB')
+  assert.equal(printerConnection({ name: 'Queue', network: true, port: 'USB001' }, host), 'SHARED NETWORK')
+  assert.equal(printerConnection({ name: '\\\\server\\Queue' }, host), 'SHARED NETWORK')
+  assert.equal(printerConnection({ name: 'Queue', server: '\\\\server' }, host), 'SHARED NETWORK')
+  assert.equal(printerConnection({ name: 'Queue', server: '\\\\workstation.example.com', shared: true, port: 'USB001' }, host), 'USB')
+  assert.equal(printerConnection({ name: 'Queue', port: 'IP_192.168.1.1' }, host), 'NETWORK')
+  assert.equal(printerConnection({ name: 'USB printer', shared: true }, host), 'UNKNOWN')
+})
+
+test('shows separate printer and imaging inventories with sortable counts', () => {
+  const systems = [
+    { agent_id: 'a', computer_name: 'Alpha', console_user: 'alice', peripherals: {
+      printers: [
+        { name: 'HP Laser (USB002, HP driver)', port: 'USB002' },
+        { name: 'Office printer', network: true },
+      ],
+      devices: [{ kind: 'imaging', name: 'Scanner' }, { kind: 'monitor', name: 'Display' }],
+    } },
+    { agent_id: 'b', computer_name: 'Beta', peripherals: { printers: [], devices: [] } },
+    { agent_id: 'c', computer_name: 'Gamma', peripherals: null },
+  ]
+  const printerHtml = renderToStaticMarkup(createElement(MonitorsPage, { systems, kind: 'printer', onSelect: () => {} }))
+  for (const value of ['alice', '2 printers', 'HP Laser', 'Office printer', 'CONNECTION', 'USB', 'SHARED NETWORK', 'None reported', 'Inventory unavailable']) {
+    assert.ok(printerHtml.includes(value), value)
+  }
+  assert.doesNotMatch(printerHtml, /HP driver|Scanner/)
+  const imagingHtml = renderToStaticMarkup(createElement(MonitorsPage, { systems, kind: 'imaging', onSelect: () => {} }))
+  assert.match(imagingHtml, /SCANNERS \/ IMAGING/)
+  assert.match(imagingHtml, /Scanner/)
+  assert.match(imagingHtml, /cameras/)
+  assert.doesNotMatch(imagingHtml, />Display</)
+  for (const kind of ['printer', 'imaging']) {
+    assert.deepEqual(sortByPeripheralCount(systems, 'asc', kind).map((system) => system.agent_id), ['b', 'a', 'c'])
+    assert.deepEqual(sortByPeripheralCount(systems, 'desc', kind).map((system) => system.agent_id), ['a', 'b', 'c'])
+  }
+  const header = renderToStaticMarkup(createElement(Header, {
+    stats: { online: 0, offline: 0, maintenance: 0 }, theme: 'dark', calendar: 'gregorian', view: 'systems',
+  }))
+  assert.match(header, /aria-label="Show printers"/)
+  assert.match(header, /aria-label="Show scanners"/)
+})
+
+test('hides known virtual printers and scanners in lists, drawer, counts and filters', () => {
+  const peripherals = {
+    printers: [
+      { name: 'RustDesk Printer' },
+      { name: '\\\\server\\AnyDesk Printer (redirected 2)' },
+      { name: 'Microsoft Print to PDF' },
+      { name: 'Remote queue', driver: 'RustDesk Printer' },
+      { name: 'HP Laser MFP', port: 'USB002' },
+    ],
+    devices: [
+      { kind: 'imaging', name: 'AnyDesk Scanner' },
+      { kind: 'imaging', name: 'Virtual Scanner' },
+      { kind: 'imaging', name: 'HP Scanner' },
+      { kind: 'monitor', name: 'RustDesk Monitor' },
+    ],
+  }
+  const systems = [
+    { agent_id: 'a', computer_name: 'Alpha', peripherals },
+    { agent_id: 'b', computer_name: 'Beta', peripherals: { printers: [{ name: 'RustDesk Printer' }], devices: [] } },
+    { agent_id: 'c', computer_name: 'Gamma', peripherals: null },
+  ]
+  const render = (kind) => renderToStaticMarkup(createElement(MonitorsPage, { systems, kind, onSelect: () => {} }))
+  const printerHtml = render('printer')
+  assert.match(printerHtml, /HP Laser MFP/)
+  assert.match(printerHtml, /1 printer/)
+  assert.match(printerHtml, /None shown/)
+  assert.match(printerHtml, /Inventory unavailable/)
+  assert.doesNotMatch(printerHtml, /RustDesk|AnyDesk|Print to PDF|Remote queue/)
+  const scannerHtml = render('imaging')
+  assert.match(scannerHtml, /HP Scanner/)
+  assert.match(scannerHtml, /1 imaging device/)
+  assert.doesNotMatch(scannerHtml, /AnyDesk Scanner|Virtual Scanner/)
+  assert.match(render('monitor'), /RustDesk Monitor/)
+  const drawer = renderToStaticMarkup(createElement(PeripheralInventory, { peripherals }))
+  assert.match(drawer, /HP Laser MFP/)
+  assert.match(drawer, /HP Scanner/)
+  assert.doesNotMatch(drawer, /RustDesk Printer|AnyDesk|Print to PDF|Remote queue|Virtual Scanner/)
+  assert.deepEqual(sortByPeripheralCount(systems, 'asc', 'printer').map((system) => system.agent_id), ['b', 'a', 'c'])
+  assert.equal(matchesVisiblePeripheral(peripherals, 'printer', 'RustDesk'), false)
+  assert.equal(matchesVisiblePeripheral(peripherals, '', 'AnyDesk'), false)
+  assert.equal(matchesVisiblePeripheral(peripherals, 'imaging', 'hp'), true)
+  assert.equal(matchesVisiblePeripheral(peripherals, 'monitor', 'RustDesk'), true)
+})
+
+test('deduplicates equivalent printer queues without merging distinct ports or servers', () => {
+  const printers = [
+    { name: 'HP Laser (Copy 1)', port: ' USB002 ', server: '\\\\host', driver: 'HP Driver' },
+    { name: 'hp laser (Copy 2)', port: 'usb002', server: '\\\\HOST', driver: 'Another driver' },
+    { name: 'HP Laser', port: 'USB003', server: '\\\\host' },
+    { name: 'HP Laser', port: 'USB002', server: '\\\\other' },
+    { name: 'Office printer', driver: 'Driver' },
+    { name: 'office printer', driver: 'driver' },
+    { name: 'Office printer', driver: 'Different driver' },
+    { name: 'RustDesk Printer', port: 'USB002' },
+  ]
+  const peripherals = { printers, devices: [] }
+  const visible = visiblePeripherals(peripherals, 'printer')
+  assert.equal(visible.length, 5)
+  assert.equal(printers.length, 8)
+  assert.equal(matchesVisiblePeripheral(peripherals, 'printer', 'hp laser (copy 2)'), true)
+  const systems = [
+    { agent_id: 'a', computer_name: 'Alpha', peripherals },
+    { agent_id: 'b', computer_name: 'Beta', peripherals: { printers: [printers[0], printers[1]] } },
+  ]
+  assert.deepEqual(sortByPeripheralCount(systems, 'asc', 'printer').map((system) => system.agent_id), ['b', 'a'])
+  const html = renderToStaticMarkup(createElement(MonitorsPage, { systems, kind: 'printer', onSelect: () => {} }))
+  assert.match(html, /5 printers/)
+  assert.match(html, /1 printer/)
+  assert.match(html, /USB003/)
+  assert.match(html, /\\\\other/)
+  const drawer = renderToStaticMarkup(createElement(PeripheralInventory, { peripherals }))
+  assert.doesNotMatch(drawer, /Copy 2/)
+  assert.match(drawer, /USB003/)
 })
 
 test('reports CPU and GPU inventories and ranks RAM and storage values', () => {

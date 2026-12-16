@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { fmtBytes, fmtDate, fmtUptime, userSessionStatus } from "../lib/format";
+import { visiblePeripherals } from "../lib/peripherals";
 import { forceRefresh, setMaintenance, listNotes, addNote, removeSystem } from "../api";
 import {
   Monitor,
@@ -462,8 +463,7 @@ export default function SystemDrawer({
 }
 
 export function PeripheralInventory({ peripherals }) {
-  const devices = peripherals?.devices;
-  const printers = peripherals?.printers;
+  const printers = visiblePeripherals(peripherals, "printer");
   const kinds = [
     ["monitor", "Monitors", Monitor],
     ["imaging", "Scanners/Cameras", ImageIcon],
@@ -483,7 +483,7 @@ export function PeripheralInventory({ peripherals }) {
             label="Printer queues"
             value={
               printers == null ? "Unavailable" :
-              printers.length === 0 ? "None reported" :
+              printers.length === 0 ? (peripherals.printers.length ? "None shown" : "None reported") :
               printers.map((p, i) => {
                 const details = [p.network ? "network" : null, p.shared ? "shared" : null, p.server, p.port, p.driver].filter(Boolean).join(", ");
                 const display = details ? `${p.name} (${details})` : p.name;
@@ -497,7 +497,7 @@ export function PeripheralInventory({ peripherals }) {
             }
           />
           {kinds.map(([kind, label, Icon]) => {
-            const matching = devices?.filter((device) => device.kind === kind);
+            const matching = visiblePeripherals(peripherals, kind);
             return (
               <Row
                 key={kind}
@@ -505,7 +505,7 @@ export function PeripheralInventory({ peripherals }) {
                 label={label}
                 value={
                   matching == null ? "Unavailable" :
-                  matching.length === 0 ? "None reported" :
+                  matching.length === 0 ? (peripherals.devices.some((device) => device?.kind === kind) ? "None shown" : "None reported") :
                   matching.map((device, i) => {
                     const details = [device.manufacturer, device.resolution, device.serial ? `S/N ${device.serial}` : null, device.status && device.status !== "OK" ? device.status : null].filter(Boolean).join(", ");
                     const display = details ? `${device.name} (${details})` : device.name;

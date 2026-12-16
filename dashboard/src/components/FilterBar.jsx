@@ -1,3 +1,12 @@
+import { CircleCheck, CircleOff, Layers, Wrench } from "lucide-react";
+
+const states = [
+  { value: "all", label: "All", Icon: Layers, color: "var(--fg)" },
+  { value: "online", label: "Online", Icon: CircleCheck, color: "var(--green)" },
+  { value: "offline", label: "Offline", Icon: CircleOff, color: "var(--red)" },
+  { value: "maintenance", label: "Maintenance", Icon: Wrench, color: "var(--amber)" },
+];
+
 export default function FilterBar({ filter, setFilter, domains, oses }) {
   function update(k, v) {
     setFilter((f) => ({ ...f, [k]: v }))
@@ -54,6 +63,7 @@ export default function FilterBar({ filter, setFilter, domains, oses }) {
       </select>
 
       <select
+        aria-label="Operating system"
         value={filter.os}
         onChange={(e) => update('os', e.target.value)}
         className="bg-transparent border px-2 py-1 text-xs"
@@ -65,17 +75,30 @@ export default function FilterBar({ filter, setFilter, domains, oses }) {
         ))}
       </select>
 
-      <select
-        value={filter.state}
-        onChange={(e) => update('state', e.target.value)}
-        className="bg-transparent border px-2 py-1 text-xs"
-        style={{ borderColor: 'var(--border)', color: 'var(--fg-dim)' }}
+      <div
+        role="group"
+        aria-label="Filter by system state"
+        className="flex flex-wrap items-center gap-1 border p-1"
+        style={{ borderColor: 'var(--border)' }}
       >
-        <option value="all">state: all</option>
-        <option value="online">online</option>
-        <option value="offline">offline</option>
-        <option value="maintenance">maintenance</option>
-      </select>
+        {states.map(({ value, label, Icon, color }) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={filter.state === value}
+            onClick={() => update('state', value)}
+            className="flex items-center gap-1 px-2 py-1 border cursor-pointer hover:opacity-80"
+            style={{
+              borderColor: filter.state === value ? color : 'transparent',
+              background: filter.state === value ? 'var(--bg-selected)' : 'transparent',
+              color: filter.state === value ? color : 'var(--fg-dim)',
+            }}
+          >
+            <Icon size={13} aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </div>
     </div>
   )
 }

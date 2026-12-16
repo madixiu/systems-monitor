@@ -98,7 +98,17 @@ Windows full reports include present Plug and Play monitors (with EDID model, se
 
 The server stores searchable peripheral rows in `system_peripherals`, alongside the original full report. Migration 0006 backfills existing peripheral reports and migration 0007 clears stored peripheral data (including keyboards and mice, which are no longer collected); subsequent reports replace the rows for that system, including removing rows when inventory is unavailable. The dashboard can filter systems by peripheral type and case-insensitive name prefix; both criteria must match the same peripheral. The systems API supports the same filters using `peripheral_kind` (`printer`, `monitor`, or `imaging`) and `peripheral_name`. Results follow the existing systems-list pagination and dashboard limit.
 
+The dashboard's **MONITORS** button shows reported displays for each system alongside its last-seen console user and session status. This user is not necessarily the monitor's owner. Click the MONITORS column heading to sort by display count; unavailable inventory remains last. The view uses the current system filters and the last full report, distinguishes unavailable inventory from no displays, and follows the dashboard's 2,000-system limit.
+
+The **PRINTERS** and **SCANNERS** buttons provide separate inventories with the same system filters and sortable device counts. SCANNERS lists all reported imaging devices, which may include cameras. Printer names are displayed without parenthesized queue details. Connection badges use reported queue properties and port names: USB indicates a USB port, SHARED NETWORK a remote/shared queue, NETWORK a WSD or other recognized network port, and UNKNOWN insufficient evidence. A printer shared *by* the current computer can still be USB. These badges do not verify physical availability, and the original report is not modified.
+
+The dashboard hides known virtual printer queues (including RustDesk, AnyDesk and common PDF/XPS printers) and known virtual scanners from the peripheral views, device counts, system drawer, and dashboard peripheral filters. Detection uses reported names and remote-desktop driver names, so unrecognized software devices may still appear. The server API and stored reports retain the original inventory.
+
+Within each system, duplicate printer entries with the same normalized name, port, server and network status are shown once; when no port is reported, only entries with the same full name and driver are combined. Different ports or servers remain separate because the reports cannot reliably prove that they refer to the same physical printer.
+
 ### Dashboard
+
+Use the state buttons to filter systems by online, offline, or maintenance status. The OS filter groups Windows editions by version (including Windows Server releases) and Linux distributions under Linux; other reported operating systems retain their names.
 
 Configure the dashboard's `VITE_API_URL` environment variable to the server API origin. For local development, for example:
 

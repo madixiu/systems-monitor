@@ -19,6 +19,22 @@ export function diskColor(free, total) {
   return 'var(--fg)'
 }
 
+export function osFilterGroup(system) {
+  const name = typeof system.os_name === 'string' ? system.os_name.trim() : ''
+  const platform = typeof system.platform === 'string' ? system.platform.trim() : ''
+  if (/^linux$/i.test(platform) || /\blinux\b/i.test(name) ||
+      /^(ubuntu|debian|fedora|centos|rocky|alma(?:linux)?|red hat|arch linux|opensuse)\b/i.test(name)) return 'Linux'
+  const server = name.match(/\bwindows\s+server(?:\s+(\d{4})(\s+r2)?)?\b/i)
+  if (server) return `Windows Server${server[1] ? ` ${server[1]}${server[2] ? ' R2' : ''}` : ''}`
+  const windows = name.match(/\bwindows\s+(\d+(?:\.\d+)?|xp|vista)\b/i)
+  if (windows) {
+    const version = windows[1].toLowerCase()
+    return `Windows ${version === 'xp' ? 'XP' : version === 'vista' ? 'Vista' : version}`
+  }
+  if (/\bwindows\b/i.test(name) || /^windows$/i.test(platform)) return 'Windows'
+  return name
+}
+
 // Gregorian -> Jalali (Persian calendar). Returns [year, month, day].
 export function g2j(gy, gm, gd) {
   const g_d_m = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]

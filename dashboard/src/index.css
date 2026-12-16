@@ -104,6 +104,262 @@
   --cyan: #507783;
 }
 
+/* ===== NEW LIGHT THEMES ===== */
+
+[data-theme="solarized-light"] {
+  --bg: #fdf6e3;
+  --bg-panel: #fffbf0;
+  --bg-row: #fdf6e3;
+  --bg-row-alt: #f5efd9;
+  --bg-hover: #eee8d5;
+  --bg-selected: #e0dcc4;
+  --fg: #073642;
+  --fg-dim: #586e75;
+  --fg-mute: #839496;
+  --border: #d8cfb6;
+  --border-bright: #b5ab90;
+  --green: #859900;
+  --amber: #b58900;
+  --red: #dc322f;
+  --cyan: #2aa198;
+}
+
+[data-theme="github-light"] {
+  --bg: #ffffff;
+  --bg-panel: #f6f8fa;
+  --bg-row: #ffffff;
+  --bg-row-alt: #f6f8fa;
+  --bg-hover: #eaeef2;
+  --bg-selected: #ddeeff;
+  --fg: #1f2328;
+  --fg-dim: #57606a;
+  --fg-mute: #8c959f;
+  --border: #d0d7de;
+  --border-bright: #afb8c1;
+  --green: #1a7f37;
+  --amber: #9a6700;
+  --red: #cf222e;
+  --cyan: #0969da;
+}
+
+[data-theme="catppuccin-latte"] {
+  --bg: #eff1f5;
+  --bg-panel: #e6e9ef;
+  --bg-row: #eff1f5;
+  --bg-row-alt: #dce0e8;
+  --bg-hover: #ccd0da;
+  --bg-selected: #bcc0cc;
+  --fg: #4c4f69;
+  --fg-dim: #6c6f85;
+  --fg-mute: #8c8fa1;
+  --border: #bcc0cc;
+  --border-bright: #9ca0b0;
+  --green: #40a02b;
+  --amber: #df8e1d;
+  --red: #d20f39;
+  --cyan: #179299;
+}
+
+[data-theme="nord-light"] {
+  --bg: #eceff4;
+  --bg-panel: #e5e9f0;
+  --bg-row: #eceff4;
+  --bg-row-alt: #d8dee9;
+  --bg-hover: #c8cfdb;
+  --bg-selected: #b8c4d6;
+  --fg: #2e3440;
+  --fg-dim: #4c566a;
+  --fg-mute: #6d7a8e;
+  --border: #c0c8d6;
+  --border-bright: #96a2b4;
+  --green: #4c8a3f;
+  --amber: #b58900;
+  --red: #bf616a;
+  --cyan: #3b8a9a;
+}
+
+[data-theme="gruvbox-light"] {
+  --bg: #fbf1c7;
+  --bg-panel: #f9f5d7;
+  --bg-row: #fbf1c7;
+  --bg-row-alt: #f2e8b8;
+  --bg-hover: #e8dfa8;
+  --bg-selected: #d8cf98;
+  --fg: #3c3836;
+  --fg-dim: #504945;
+  --fg-mute: #7c6f64;
+  --border: #d5c4a1;
+  --border-bright: #bdae93;
+  --green: #79740e;
+  --amber: #b57614;
+  --red: #9d0006;
+  --cyan: #427b58;
+}
+
+[data-theme="tokyo-night-light"] {
+  --bg: #d5d8e8;
+  --bg-panel: #c8cde0;
+  --bg-row: #d5d8e8;
+  --bg-row-alt: #c2c7db;
+  --bg-hover: #b4bace;
+  --bg-selected: #a4abc2;
+  --fg: #1f2335;
+  --fg-dim: #3b4261;
+  --fg-mute: #5a6180;
+  --border: #a8afc4;
+  --border-bright: #8890a8;
+  --green: #4c7a2e;
+  --amber: #a06a20;
+  --red: #b0304a;
+  --cyan: #1a7a94;
+}
+
+[data-theme="rose-pine-dawn"] {
+  --bg: #faf4ed;
+  --bg-panel: #fffaf3;
+  --bg-row: #faf4ed;
+  --bg-row-alt: #f2e9e1;
+  --bg-hover: #e8dfd6;
+  --bg-selected: #dfd4c9;
+  --fg: #575279;
+  --fg-dim: #797593;
+  --fg-mute: #9893a5;
+  --border: #dfd4c9;
+  --border-bright: #b9b1c2;
+  --green: #56949f;
+  --amber: #ea9d34;
+  --red: #b4637a;
+  --cyan: #286983;
+}
+
+[data-theme="everforest-light"] {
+  --bg: #fdf6e3;
+  --bg-panel: #fffbef;
+  --bg-row: #fdf6e3;
+  --bg-row-alt: #f4ecd8;
+  --bg-hover: #ebe3cc;
+  --bg-selected: #dfd7be;
+  --fg: #3d484d;
+  --fg-dim: #5c6a72;
+  --fg-mute: #859289;
+  --border: #ddd6c2;
+  --border-bright: #b8b09a;
+  --green: #8da101;
+  --amber: #dfa000;
+  --red: #f85552;
+  --cyan: #35a77c;
+}
+
+[data-theme="ayu-light"] {
+  --bg: #fafafa;
+  --bg-panel: #f3f4f5;
+  --bg-row: #fafafa;
+  --bg-row-alt: #f0f1f2;
+  --bg-hover: #e6e7e8;
+  --bg-selected: #d9dde1;
+  --fg: #5c6166;
+  --fg-dim: #787d82;
+  --fg-mute: #9a9fa4;
+  --border: #d8d9da;
+  --border-bright: #b0b3b6;
+  --green: #6c9a3e;
+  --amber: #d4a017;
+  --red: #e65050;
+  --cyan: #3d8fa8;
+}
+
+[data-theme="kanagawa-lotus"] {
+  --bg: #f2ecbc;
+  --bg-panel: #f7f3d7;
+  --bg-row: #f2ecbc;
+  --bg-row-alt: #e9e3b3;
+  --bg-hover: #ddd7a6;
+  --bg-selected: #cfc998;
+  --fg: #545464;
+  --fg-dim: #6a6a7a;
+  --fg-mute: #8a8a9a;
+  --border: #d4ce9e;
+  --border-bright: #b8b286;
+  --green: #6f894e;
+  --amber: #b5834a;
+  --red: #c84053;
+  --cyan: #4d699b;
+}
+
+[data-theme="material-light"] {
+  --bg: #fafafa;
+  --bg-panel: #f5f5f5;
+  --bg-row: #fafafa;
+  --bg-row-alt: #f0f0f0;
+  --bg-hover: #e7e7e8;
+  --bg-selected: #d8e2f0;
+  --fg: #263238;
+  --fg-dim: #546e7a;
+  --fg-mute: #7b8e99;
+  --border: #cfd8dc;
+  --border-bright: #aab8be;
+  --green: #2e7d32;
+  --amber: #ef6c00;
+  --red: #c62828;
+  --cyan: #00695c;
+}
+
+[data-theme="one-light"] {
+  --bg: #fafafa;
+  --bg-panel: #f0f0f1;
+  --bg-row: #fafafa;
+  --bg-row-alt: #f0f0f1;
+  --bg-hover: #e5e5e6;
+  --bg-selected: #d6d8db;
+  --fg: #383a42;
+  --fg-dim: #696c77;
+  --fg-mute: #9396a1;
+  --border: #d0d0d2;
+  --border-bright: #a8a8ac;
+  --green: #50a14f;
+  --amber: #c18401;
+  --red: #e45649;
+  --cyan: #0184bc;
+}
+
+[data-theme="dracula-light"] {
+  --bg: #f8f8f2;
+  --bg-panel: #f0f0e8;
+  --bg-row: #f8f8f2;
+  --bg-row-alt: #ecece4;
+  --bg-hover: #e0e0d8;
+  --bg-selected: #d4d4cc;
+  --fg: #282a36;
+  --fg-dim: #44475a;
+  --fg-mute: #6272a4;
+  --border: #d0d0c8;
+  --border-bright: #a8a8a0;
+  --green: #2e8b3e;
+  --amber: #b8860b;
+  --red: #c53030;
+  --cyan: #1a7a8a;
+}
+
+[data-theme="alucard"] {
+  --bg: #fffbeb;
+  --bg-panel: #f8f2e0;
+  --bg-row: #fffbeb;
+  --bg-row-alt: #f4eed8;
+  --bg-hover: #ebe4cc;
+  --bg-selected: #e0d8bc;
+  --fg: #1f1f1f;
+  --fg-dim: #4a4a4a;
+  --fg-mute: #7a7a7a;
+  --border: #d8d0b8;
+  --border-bright: #b8b098;
+  --green: #2e7d32;
+  --amber: #b8860b;
+  --red: #c53030;
+  --cyan: #007a8a;
+}
+
+/* ===== END NEW LIGHT THEMES ===== */
+
 [data-theme]:not([data-theme="dark"]):not([data-theme="light"]) {
   --glow: none;
   --glow-soft: none;
@@ -319,7 +575,21 @@ body {
 [data-theme="light"] #root::after,
 [data-theme="porcelain"] #root::after,
 [data-theme="sage"] #root::after,
-[data-theme="rosewater"] #root::after { background: none; }
+[data-theme="rosewater"] #root::after,
+[data-theme="solarized-light"] #root::after,
+[data-theme="github-light"] #root::after,
+[data-theme="catppuccin-latte"] #root::after,
+[data-theme="nord-light"] #root::after,
+[data-theme="gruvbox-light"] #root::after,
+[data-theme="tokyo-night-light"] #root::after,
+[data-theme="rose-pine-dawn"] #root::after,
+[data-theme="everforest-light"] #root::after,
+[data-theme="ayu-light"] #root::after,
+[data-theme="kanagawa-lotus"] #root::after,
+[data-theme="material-light"] #root::after,
+[data-theme="one-light"] #root::after,
+[data-theme="dracula-light"] #root::after,
+[data-theme="alucard"] #root::after { background: none; }
 
 .glow { text-shadow: var(--glow); }
 .glow-soft { text-shadow: var(--glow-soft); }
@@ -382,7 +652,7 @@ input, select, textarea { font-family: inherit; }
 
 .copy-text:hover {
   background-color: rgba(255, 255, 255, 0.05);
-  color: var(--cyan) !important; /* Hints it's interactive */
+  color: var(--cyan) !important;
 }
 
 @keyframes copy-press {
