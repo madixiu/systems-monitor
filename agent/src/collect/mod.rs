@@ -26,26 +26,27 @@ pub fn collect_sync(agent_id: Uuid) -> Result<Report> {
         };
     }
 
-    let com = match wmi::ComGuard::new() {
-        Ok(c) => c,
-        Err(e) => {
-            tracing::error!("init WMI: {:#}", e);
-            // Still try WTS below — it does not need COM.
-            match current_console_user() {
-                Ok(user) => sys.console_user = user,
-                Err(e) => tracing::warn!("collect console user: {e:#}"),
+    // WMI can fail transiently (e.g. at boot); retry, and never send an empty report.
+    let mut attempt = 0;
+    let com = loop {
+        attempt += 1;
+        match wmi::ComGuard::new() {
+            Ok(c) => break c,
+            Err(e) if attempt < 3 => {
+                tracing::warn!("init WMI (attempt {attempt}): {:#}", e);
+                std::thread::sleep(std::time::Duration::from_secs(5));
             }
-            return Ok(Report {
-                agent_id,
-                collected_at: Utc::now(),
-                refresh_generation: None,
-                system: sys,
-            });
+            Err(e) => {
+                tracing::error!("init WMI: {:#}", e);
+                return Err(e.context("init WMI; skipping report"));
+            }
         }
     };
     let conn = com.conn();
 
-    try_collect!("system",   wmi::fill_system(conn, &mut sys));
+    if let Err(e) = wmi::fill_system(conn, &mut sys) {
+        return Err(e.context("collect system; skipping report"));
+    }
     peripherals::fill(conn, &mut sys);
     try_collect!("network",  wmi::fill_network(conn, &mut sys));
     try_collect!("updates",  wmi::fill_updates(conn, &mut sys));
