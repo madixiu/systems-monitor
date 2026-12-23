@@ -6,6 +6,7 @@ use serde_json::json;
 #[derive(Debug)]
 pub enum AppError {
     Unauthorized(&'static str),
+    Forbidden,
     NotFound,
     BadRequest(String),
     Internal(String),
@@ -15,6 +16,7 @@ impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let (status, msg) = match self {
             AppError::Unauthorized(m) => (StatusCode::UNAUTHORIZED, m.to_string()),
+            AppError::Forbidden => (StatusCode::FORBIDDEN, "forbidden".into()),
             AppError::NotFound => (StatusCode::NOT_FOUND, "not found".into()),
             AppError::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
             AppError::Internal(m) => (StatusCode::INTERNAL_SERVER_ERROR, m),

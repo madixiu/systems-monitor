@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { API_URL, listSystems, getStats } from "./api";
+import { API_URL, listSystems, getStats, currentSession, logout as endSession } from "./api";
 import { currentLiveState, osFilterGroup } from "./lib/format";
 import { matchesVisiblePeripheral } from "./lib/peripherals";
 import KeyGate from "./components/KeyGate";
@@ -8,17 +8,18 @@ import FilterBar from "./components/FilterBar";
 import HackTable from "./components/HackTable";
 import SystemDrawer from "./components/SystemDrawer";
 import AgentsPanel from "./components/AgentsPanel";
+import UsersPanel from "./components/UsersPanel";
+import ReleasesPanel from "./components/ReleasesPanel";
 import ReportPage from "./components/ReportPage";
 import MonitorsPage from "./components/MonitorsPage";
 
-const LS_KEY = "pak-monitor-api-key";
 const LS_THEME = "pak-monitor-theme";
 const LS_CAL = "pak-monitor-calendar";
 
 export default function App() {
-  const [apiKey, setApiKey] = useState(
-    () => localStorage.getItem(LS_KEY) || "",
-  );
+  const [user, setUser] = useState(null);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const apiKey = user ? "session" : "";
   const [theme, setTheme] = useState(
     () => localStorage.getItem(LS_THEME) || "dark",
   );
@@ -34,6 +35,8 @@ export default function App() {
   const [pendingRefresh, setPendingRefresh] = useState({});
   const [flashSet, setFlashSet] = useState({});
   const [showAgents, setShowAgents] = useState(false);
+  const [showUsers, setShowUsers] = useState(false);
+  const [showReleases, setShowReleases] = useState(false);
   const [view, setView] = useState("systems");
   const [inventoryRevision, setInventoryRevision] = useState(0);
   const [peripheralSearch, setPeripheralSearch] = useState({ ids: null, error: null });
@@ -59,8 +62,18 @@ export default function App() {
   }, [calendar]);
 
   useEffect(() => {
+    localStorage.removeItem("pak-monitor-api-key");
+    currentSession().then(setUser).catch(() => setUser(null)).finally(() => setCheckingSession(false));
+  }, []);
+
+  useEffect(() => {
+    const expired = () => setUser(null);
+    window.addEventListener("pak-session-expired", expired);
+    return () => window.removeEventListener("pak-session-expired", expired);
+  }, []);
+
+  useEffect(() => {
     if (!apiKey) return;
-    localStorage.setItem(LS_KEY, apiKey);
     refreshAll();
   }, [apiKey]);
 
@@ -85,7 +98,7 @@ export default function App() {
 
     function connect() {
       es = new EventSource(
-        `${API_URL}/api/v1/stream?key=${encodeURIComponent(apiKey)}`,
+        `${API_URL}/api/v1/stream`,
       );
       es.onopen = () => setConnected(true);
       es.onerror = () => {
@@ -108,7 +121,7 @@ export default function App() {
               return copy;
             });
             setPendingRefresh((p) => {
-              if (!p[s.agent_id]) return p;
+              if (!p[s.agent_id] || s.force_refresh) return p;
               const c = { ...p };
               delete c[s.agent_id];
               return c;
@@ -118,13 +131,16 @@ export default function App() {
               .then(setStats)
               .catch(() => {});
           } else if (data.kind === "heartbeat") {
-            const { agent_id, last_seen, console_user, console_user_logged_in, uptime_secs, last_boot } = data;
+            const { agent_id, last_seen, console_user, console_user_logged_in, uptime_secs, last_boot, agent_version, agent_update_target, updater_version } = data;
             setSystems((cur) => {
               const idx = cur.findIndex((x) => x.agent_id === agent_id);
               if (idx === -1) return cur;
               const copy = cur.slice();
               copy[idx] = {
                 ...copy[idx], last_seen,
+                ...(Object.hasOwn(data, "agent_version") && { agent_version }),
+                ...(Object.hasOwn(data, "agent_update_target") && { agent_update_target }),
+                ...(Object.hasOwn(data, "updater_version") && { updater_version }),
                 ...(Object.hasOwn(data, "console_user_logged_in") && {
                   console_user, console_user_logged_in, uptime_secs, last_boot,
                 }),
@@ -317,15 +333,23 @@ export default function App() {
     return { online, offline, maintenance, total: currentSystems.length };
   }, [currentSystems]);
 
-  function logout() {
-    setApiKey("");
-    localStorage.removeItem(LS_KEY);
+  async function logout() {
+    try {
+      await endSession();
+    } catch (error) {
+      window.alert(`Logout failed: ${error.message}`);
+      return;
+    }
+    setUser(null);
     setSystems([]);
     setStats({ online: 0, offline: 0, maintenance: 0 });
   }
 
   function markRefresh(agentId) {
     setPendingRefresh((p) => ({ ...p, [agentId]: true }));
+    setSystems((current) => current.map((system) =>
+      system.agent_id === agentId ? { ...system, force_refresh: true } : system
+    ));
   }
 
   async function afterMutation() {
@@ -364,7 +388,8 @@ export default function App() {
     );
   }
 
-  if (!apiKey) return <KeyGate onSubmit={setApiKey} />;
+  if (checkingSession) return <div role="status">Checking session...</div>;
+  if (!apiKey) return <KeyGate onSubmit={setUser} />;
 
   return (
     <div className="h-full flex flex-col">
@@ -377,6 +402,9 @@ export default function App() {
         setTheme={setTheme}
         onLogout={logout}
         onShowAgents={() => setShowAgents(true)}
+        onShowUsers={() => setShowUsers(true)}
+        onShowReleases={() => setShowReleases(true)}
+        role={user.role}
         view={view}
         onViewChange={setView}
       />
@@ -434,6 +462,7 @@ export default function App() {
         agentId={selected}
         system={currentSystems.find((system) => system.agent_id === selected) || null}
         apiKey={apiKey}
+        role={user.role}
         onClose={() => setSelected(null)}
         calendar={calendar}
         onMutated={afterMutation}
@@ -443,10 +472,13 @@ export default function App() {
       {showAgents && (
         <AgentsPanel
           apiKey={apiKey}
+          role={user.role}
           calendar={calendar}
           onClose={() => setShowAgents(false)}
         />
       )}
+      {showUsers && user.role === "admin" && <UsersPanel onClose={() => setShowUsers(false)} />}
+      {showReleases && user.role === "admin" && <ReleasesPanel onClose={() => setShowReleases(false)} />}
     </div>
   );
 }

@@ -80,6 +80,13 @@ fn run_service() -> Result<()> {
 
     let status_handle = service_control_handler::register(SERVICE_NAME, event_handler)?;
 
+    let ready = std::path::Path::new(crate::config::CONFIG_DIR).join("agent-ready.json");
+    match std::fs::remove_file(ready) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error).context("remove stale agent readiness file"),
+    }
+
     status_handle.set_service_status(ServiceStatus {
         service_type: ServiceType::OWN_PROCESS,
         current_state: ServiceState::Running,
@@ -116,6 +123,7 @@ async fn main_loop(mut shutdown_rx: watch::Receiver<bool>) -> Result<()> {
     let cfg = Config::load().context("load config")?;
     let client = ReportClient::new(&cfg)?;
     let mut st = State::load_or_enroll(&cfg, &client).await.context("enroll")?;
+    let (mut refresh_rx, refresh_task) = client.watch_refresh(&st);
 
     info!(agent_id = %st.agent_id, "agent ready");
 
@@ -137,12 +145,19 @@ async fn main_loop(mut shutdown_rx: watch::Receiver<bool>) -> Result<()> {
 
         tokio::select! {
             _ = tokio::time::sleep(hb_dur) => {}
+            changed = refresh_rx.changed() => {
+                if changed.is_err() {
+                    error!("refresh command channel closed");
+                    break;
+                }
+            }
             _ = shutdown_rx.changed() => {
                 if *shutdown_rx.borrow() { break; }
             }
         }
     }
 
+    refresh_task.abort();
     info!("shutdown");
     Ok(())
 }
@@ -155,6 +170,10 @@ async fn tick(
     retry_delay: &mut Duration,
 ) -> Result<()> {
     let hb = client.heartbeat(st).await?;
+    let ready = std::path::Path::new(crate::config::CONFIG_DIR).join("agent-ready.json");
+    if let Err(error) = crate::agent_ready::write(&ready) {
+        tracing::warn!("write agent readiness: {error:#}");
+    }
 
     let due = st.last_report_at
         .map(|t| Utc::now().signed_duration_since(t).to_std().unwrap_or_default() >= report_dur)

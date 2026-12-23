@@ -12,10 +12,12 @@ const { PeripheralInventory } = await vite.ssrLoadModule('/src/components/System
 const { default: HackTable } = await vite.ssrLoadModule('/src/components/HackTable.jsx')
 const { default: FilterBar } = await vite.ssrLoadModule('/src/components/FilterBar.jsx')
 const { default: Header } = await vite.ssrLoadModule('/src/components/Header.jsx')
+const { default: ReleasesPanel } = await vite.ssrLoadModule('/src/components/ReleasesPanel.jsx')
+const { compatibleReleases } = await vite.ssrLoadModule('/src/components/AgentUpdates.jsx')
 const { default: ReportPage } = await vite.ssrLoadModule('/src/components/ReportPage.jsx')
 const { default: MonitorsPage, sortByMonitorCount, sortByPeripheralCount, normalizePrinterName, printerConnection } = await vite.ssrLoadModule('/src/components/MonitorsPage.jsx')
 const { matchesVisiblePeripheral, visiblePeripherals } = await vite.ssrLoadModule('/src/lib/peripherals.js')
-const { listSystems, removeSystem } = await vite.ssrLoadModule('/src/api.js')
+const { listSystems, removeSystem, pingSystem, listUpdateJobs, queueUpdate } = await vite.ssrLoadModule('/src/api.js')
 
 function renderSystem(system) {
   return renderToStaticMarkup(createElement(SystemDrawer, {
@@ -375,7 +377,97 @@ test('removes a system using the authenticated DELETE endpoint', async () => {
     await removeSystem('test-key', 'agent-1')
     assert.match(request.input, /\/api\/v1\/systems\/agent-1$/)
     assert.equal(request.options.method, 'DELETE')
-    assert.equal(request.options.headers['X-API-Key'], 'test-key')
+    assert.equal(request.options.credentials, 'same-origin')
+    assert.equal(request.options.headers['X-API-Key'], undefined)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('pings through the dedicated authenticated endpoint', async () => {
+  const originalFetch = globalThis.fetch
+  let request
+  globalThis.fetch = async (input, options) => {
+    request = { input, options }
+    return { ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), json: async () => ({ reachable: true, latency: '1 ms' }) }
+  }
+  try {
+    assert.equal((await pingSystem('test-key', 'agent-1')).reachable, true)
+    assert.match(request.input, /\/systems\/agent-1\/ping$/)
+    assert.equal(request.options.method, 'POST')
+    assert.equal(request.options.credentials, 'same-origin')
+    assert.equal(request.options.headers['X-API-Key'], undefined)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('shows agent version and heartbeat health without claiming full health', () => {
+  const render = (agentVersion, lastSeen) => renderToStaticMarkup(createElement(HackTable, {
+    systems: [{ agent_id: 'a', computer_name: 'test', reported_at: lastSeen, last_seen: lastSeen,
+      offline_threshold_secs: 600, agent_version: agentVersion }],
+    pendingRefresh: {}, flashSet: {}, sort: {}, calendar: 'gregorian',
+  }))
+  const online = render('0.2.0', new Date().toISOString())
+  assert.match(online, /v0\.2\.0/)
+  assert.match(online, /Agent heartbeat status: online; not a full health check/)
+  assert.match(render(null, null), /Heartbeat status: unknown/)
+})
+
+test('limits user and release management navigation to administrators', () => {
+  const props = { stats: { online: 0, offline: 0, maintenance: 0 }, theme: 'dark', calendar: 'gregorian' }
+  const admin = renderToStaticMarkup(createElement(Header, { ...props, role: 'admin' }))
+  const viewer = renderToStaticMarkup(createElement(Header, { ...props, role: 'viewer' }))
+  assert.match(admin, />USERS<\/button>/)
+  assert.match(admin, />RELEASES<\/button>/)
+  assert.doesNotMatch(viewer, />USERS<\/button>/)
+  assert.doesNotMatch(viewer, />RELEASES<\/button>/)
+  const panel = renderToStaticMarkup(createElement(ReleasesPanel, { onClose: () => {} }))
+  assert.match(panel, /Uploading a release does not install it/)
+})
+
+test('shows update controls only to administrators and identifies unsupported agents', () => {
+  const props = { agentId: 'agent-1', system: { agent_id: 'agent-1', computer_name: 'test' }, calendar: 'gregorian' }
+  const admin = renderToStaticMarkup(createElement(SystemDrawer, { ...props, role: 'admin' }))
+  const viewer = renderToStaticMarkup(createElement(SystemDrawer, { ...props, role: 'viewer' }))
+  assert.match(admin, /This agent has not reported update capability/)
+  assert.doesNotMatch(viewer, /AGENT UPDATES/)
+  const capable = renderToStaticMarkup(createElement(SystemDrawer, {
+    ...props, role: 'admin', system: { ...props.system, agent_update_target: 'windows-x64' },
+  }))
+  assert.match(capable, /aria-label="Release to install"/)
+  assert.match(capable, /QUEUE UPDATE/)
+  const x86 = renderToStaticMarkup(createElement(SystemDrawer, {
+    ...props, role: 'admin', system: { ...props.system, agent_update_target: 'windows-x86' },
+  }))
+  assert.match(x86, /Windows x86 updates are disabled pending testing/)
+  assert.doesNotMatch(x86, /QUEUE UPDATE/)
+})
+
+test('only offers agent releases for the correct architecture', () => {
+  const releases = [
+    { release_id: 'agent', manifest: { component: 'agent', target: 'windows-x64' } },
+    { release_id: 'updater', manifest: { component: 'updater', target: 'windows-x64' } },
+    { release_id: 'x86', manifest: { component: 'agent', target: 'windows-x86' } },
+  ]
+  assert.deepEqual(compatibleReleases(releases, 'windows-x64').map((release) => release.release_id), ['agent'])
+})
+
+test('uses the system update API for history and queue requests', async () => {
+  const originalFetch = globalThis.fetch
+  const requests = []
+  globalThis.fetch = async (input, options) => {
+    requests.push({ input, options })
+    return { ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), json: async () => ({ items: [] }) }
+  }
+  try {
+    await listUpdateJobs('agent-1')
+    await queueUpdate('agent-1', 'release-1')
+    assert.match(requests[0].input, /\/systems\/agent-1\/updates$/)
+    assert.equal(requests[0].options.method, undefined)
+    assert.match(requests[1].input, /\/systems\/agent-1\/updates$/)
+    assert.equal(requests[1].options.method, 'POST')
+    assert.deepEqual(JSON.parse(requests[1].options.body), { release_id: 'release-1' })
   } finally {
     globalThis.fetch = originalFetch
   }

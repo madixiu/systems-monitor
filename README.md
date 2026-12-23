@@ -5,7 +5,7 @@ Systems Monitor collects hardware, operating system, storage, network, and insta
 ## Components
 
 - **Agent (`agent/`)** — collects system information, enrolls with the server, sends periodic heartbeats, and submits inventory reports. Linux agents can run as a foreground process or systemd service; Windows agents support running as a Windows service or in console mode.
-- **Server (`server/`)** — Rust HTTP API backed by PostgreSQL. It handles agent enrollment and reports, dashboard requests, API-key authentication, live event streaming, and data exports. Database migrations run when the server starts.
+- **Server (`server/`)** — Rust HTTP API backed by PostgreSQL. It handles agent enrollment and reports, dashboard accounts, external API-key authentication, live event streaming, and data exports. Database migrations run when the server starts.
 - **Dashboard (`dashboard/`)** — React application for browsing system inventory, monitoring agent status, requesting refreshes, managing maintenance state and notes, and exporting data.
 
 ## Requirements
@@ -62,6 +62,17 @@ cargo run
 
 The server applies database migrations during startup. The health endpoint is available at `/health`.
 
+Before the first dashboard login, create an initial administrator interactively on the server:
+
+```sh
+cd server
+cargo run --release -- bootstrap-admin <username>
+```
+
+The command prompts for the password without echoing it and only works before any dashboard users exist. Passwords must be at least 12 bytes. Configure `dashboard_origin` to the exact HTTPS browser origin without a trailing slash, and bind the application server to a loopback address behind the HTTPS proxy. The administrator can then create local Viewer, Operator, and Administrator accounts in the dashboard. Viewers can read inventory; Operators can also ping, refresh, remove systems, change maintenance, and add notes; Administrators can additionally manage accounts, keys, settings, and agent tokens. Editing an account ends its existing sessions. At least one administrator must remain enabled.
+
+Existing API keys remain valid for `/api/v1/external/systems` but no longer authenticate dashboard endpoints or its event stream. Migrate any integrations that used dashboard endpoints before deploying this change. Dashboard sessions require the dashboard and API to share the configured HTTPS origin.
+
 ### Agent
 
 Create an `agent.toml` in the agent's platform configuration directory, using this structure:
@@ -81,7 +92,9 @@ level = "info"
 
 Set the server URL to the address reachable by the monitored computers. Use the same enrollment secret configured on the server. Keep this secret private and do not commit it.
 
-`heartbeat_secs` is configured on each agent and controls how often it contacts the server. A forced refresh is processed on the next heartbeat, not immediately. Set the server's offline threshold above the agent heartbeat interval to allow for network delays.
+`heartbeat_secs` controls the regular heartbeat interval. Agents version 0.2.0 and later also keep a long-poll request open to receive a forced-refresh request promptly; the full report may still take time to collect. A disconnected agent processes a pending refresh when it reconnects. Older agents process it on their next heartbeat. Set the server's offline threshold above the heartbeat interval to allow for network delays. A reverse proxy must allow the agent command request to remain open for at least 25 seconds.
+
+The system drawer's PING button sends one ICMP ping from the server to the first recorded IP address, with a four-second server-side deadline. A reply indicates network reachability, not agent health; firewalls or a stale address can prevent a reply. The server requires the `ping` executable. FORCE REFRESH requests an inventory report separately. The table shows the last reported agent version and heartbeat status; older agents show an unknown version, and heartbeat status is not a full health check.
 
 Agents observe uptime and console or remote sessions at each heartbeat. The dashboard retains the last user seen and marks the session as signed in, signed out, or unknown. Windows disconnected sessions are still signed in; Linux relies on sessions reported by `who`. Status is unknown when observation fails, the agent is offline, or an older agent has not sent session information. On first enrollment, status may remain unknown until the heartbeat following the first report. Changes between heartbeats may not be observed, and a user already cleared from the database cannot be recovered. Uptime is estimated from the most recent boot observation and stops advancing once the agent is offline.
 
@@ -119,6 +132,10 @@ VITE_API_URL=http://127.0.0.1:8080 npm run dev
 
 In production, set `VITE_API_URL` to the browser-accessible API origin when building the dashboard, then serve the build and route API requests through a reverse proxy to the server. Keep the dashboard and API on the same origin when practical. The current dashboard falls back to a configured default when `VITE_API_URL` is empty, so do not leave it empty for a deployment.
 
+The supplied nginx configuration uses `https://systems-monitor.pak` and redirects HTTP to HTTPS. Before enabling it, obtain an internal-CA certificate with `systems-monitor.pak` in its DNS subject alternative names, install it as `/etc/nginx/certs/systems-monitor.crt` and its private key as `/etc/nginx/certs/systems-monitor.key`, and protect the private key from unprivileged access. The certificate file must also include any required intermediate certificates. Distribute the CA root to the trusted certificate stores of all agent computers and dashboard clients, for example through computer GPO. Ensure DNS resolves the hostname to the proxy. The agent uses the operating system's certificate store. Bind the server to `127.0.0.1:8080` when nginx runs on the same host, then test the nginx configuration before reloading it. Set `VITE_API_URL=https://systems-monitor.pak` explicitly when building the dashboard; Vite's local environment file can otherwise override production defaults. Update the agent configuration URL during the planned bootstrap deployment. Do not deploy the supplied nginx configuration until the certificate files and trusted CA are in place. The HTTP redirect does not preserve old agents' POST requests: switching the proxy before their configurations are migrated will interrupt their reporting.
+
+The local `deploy.sh` builds the dashboard for that HTTPS origin by default and checks the existing nginx configuration and HTTPS endpoint before and after deployment; it does not install or change nginx configuration or certificates. The server must trust the issuing CA. If its system trust store does not, set `REMOTE_CA_CERT` to the absolute path of a readable CA certificate on the server when running the script. `VITE_API_URL` may be set to another HTTPS origin when the server is configured for it. Database migrations are not rolled back if deployment fails, so back up the database first.
+
 The dashboard's event stream is a persistent connection shared by updates from all agents. It sends a keepalive comment every 15 seconds when idle; heartbeat events arrive whenever any agent reports in, so the stream's event frequency is not the heartbeat interval of a single agent.
 
 Use the palette selector in the dashboard header to choose a theme, including the original terminal themes, Dracula, Nord, Gruvbox, Tokyo Night, Catppuccin Mocha, One Dark, Solarized Dark, Monokai, and GitHub Dark. The selection is saved in the browser.
@@ -128,6 +145,23 @@ Use the palette selector in the dashboard header to choose a theme, including th
 For production, run the server as a managed service, use PostgreSQL with appropriate backups, and place a reverse proxy in front of the API and dashboard. Bind the server to loopback when the proxy is on the same host, and configure TLS at the proxy. Restrict network access to only the required services.
 
 Install agents as managed services so they start automatically and can recover after a restart. On Windows, the included deployment script can be used with a computer startup policy to distribute agent updates. Keep the agent's local `state.json` when updating the executable or configuration; it contains the existing enrollment identity. Test updates on a small group of computers before a broad rollout.
+
+The command channel and version reporting require agent 0.2.0 or later. Dashboard-triggered installation additionally requires the manually installed update-capable agent and updater described below; older agents still need an external deployment method.
+
+Administrators can upload signed release metadata and the associated Windows binary through the dashboard's RELEASES panel. Generate the offline root and a separate release-signing key on a protected Unix workstation. Keep both private files away from the server and NETLOGON:
+
+```sh
+cargo run --release --manifest-path release-format/Cargo.toml --bin pak-release -- keygen root-private.key root-public.key
+cargo run --release --manifest-path release-format/Cargo.toml --bin pak-release -- keygen release-private.key release-public.key
+cargo run --release --manifest-path release-format/Cargo.toml --bin pak-release -- delegate root-private.key release-public.key 1 release-delegation.json
+cargo run --release --manifest-path release-format/Cargo.toml --bin pak-release -- sign release-private.key release-delegation.json 0.4.0 windows-x64 agent agent.exe agent-manifest.json
+```
+
+Use `windows-x86` for a 32-bit build, but x86 update jobs are blocked until testing on a real x86 machine is completed and the block is explicitly removed. Install the root public key's hexadecimal contents in `server.toml` as `release_public_key`. To rotate the release-signing key, generate a new pair and authorize it with a strictly higher generation. The server verifies the delegation, manifest signature, executable content and architecture before accepting an upload. A rotation cancels queued or downloading jobs but cannot stop one already installing. Updater self-updates are disabled; maintain the updater manually. Loss or compromise of the offline root requires manually replacing its trust anchor. The release version must match the compiled agent version; the updater checks the new agent's heartbeat before accepting an installation.
+
+The Windows updater service is implemented but **must not be deployed broadly before the x64 pilot** verifies real Windows service controls, ACLs, CA trust, rollback and reboot recovery. For the one-time manual installation, build both agent binaries and place `pak-monitor-agent.exe`, `pak-monitor-updater.exe`, `agent.toml`, and the offline root public key as `release-root.pub` in `C:\ProgramData\PakMonitor`. Keep the existing `state.json` so the agent retains its identity. Configure both `PakMonitorAgent` and `PakMonitorUpdater` as automatic LocalSystem services using those exact executable paths. The installation directory and its security-sensitive files must not be reparse points; their owner must be SYSTEM or BUILTIN\Administrators, and their ACLs must grant full control only to SYSTEM and BUILTIN\Administrators. The directory's full-control rules must inherit to files. The updater refuses to start or process jobs if these conditions are not met. After securing the directory and public key, run `pak-monitor-updater.exe --init-signing-state` **once** as an administrator. Preserve `signing-state.json` thereafter; resetting it discards replay protection and is only appropriate during deliberate trust recovery.
+
+Set the agent URL to the trusted HTTPS endpoint and ensure the internal CA is trusted on the machine. The updater polls for queued work, verifies releases, and only reports success after the new agent sends a heartbeat. If startup fails or a replacement is interrupted, it attempts to restore the prior executable; errors require investigation and the journal is retained for retry. The agent and updater write diagnostic information to their respective logs in the installation directory; updater startup failures also go to the Windows Application event log. Do not run a deployment script that overwrites the agent binary after dashboard updates: the existing `agent/deploy-agent.ps1` compares hashes and would replace a remotely updated binary with the copy in NETLOGON.
 
 After an update, deploy the rebuilt server and dashboard and restart the server to apply any new migrations. Deploy updated agents separately; they read their heartbeat interval at startup.
 

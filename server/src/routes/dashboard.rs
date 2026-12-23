@@ -115,6 +115,91 @@ pub async fn get_one(
     row.map(|SqlJson(v)| Json(v)).ok_or(AppError::NotFound)
 }
 
+pub async fn ping(
+    State(state): State<AppState>,
+    _auth: ApiAuth,
+    Path(agent_id): Path<Uuid>,
+) -> Result<Json<Value>, AppError> {
+    let address: Option<(Option<String>,)> =
+        sqlx::query_as("SELECT host(ip_addresses[1]) FROM systems WHERE agent_id = $1")
+            .bind(agent_id)
+            .fetch_optional(&state.pool)
+            .await?;
+    let address = address.ok_or(AppError::NotFound)?.0
+        .ok_or_else(|| AppError::BadRequest("system has no recorded IP address".into()))?;
+    let ip: std::net::IpAddr = address.parse()
+        .map_err(|_| AppError::Internal("invalid recorded IP address".into()))?;
+
+    let mut command = tokio::process::Command::new("ping");
+    command.kill_on_drop(true).env("LC_ALL", "C");
+    #[cfg(target_os = "windows")]
+    command.args(["-n", "1", "-w", "3000"]);
+    #[cfg(not(target_os = "windows"))]
+    command.args(["-n", "-c", "1", "-W", "3"]);
+    command.arg(ip.to_string());
+    let output = match tokio::time::timeout(std::time::Duration::from_secs(4), command.output()).await {
+        Ok(Ok(output)) => output,
+        Ok(Err(error)) => {
+            tracing::error!(%error, "failed to run ping");
+            return Err(AppError::Internal("unable to run ping".into()));
+        }
+        Err(_) => return Ok(Json(json!({ "address": address, "reachable": false, "latency": null }))),
+    };
+    if output.status.success() {
+        let text = String::from_utf8_lossy(&output.stdout);
+        Ok(Json(json!({ "address": address, "reachable": true, "latency": ping_latency(&text) })))
+    } else if output.status.code() == Some(1) {
+        Ok(Json(json!({ "address": address, "reachable": false, "latency": null })))
+    } else {
+        tracing::error!(status = %output.status, stderr = %String::from_utf8_lossy(&output.stderr), "ping failed");
+        Err(AppError::Internal("ping failed".into()))
+    }
+}
+
+fn ping_latency(output: &str) -> Option<String> {
+    let start = output.find("time=")
+        .map(|index| index + 5)
+        .or_else(|| output.find("time<").map(|index| index + 5))?;
+    let value = output[start..].trim_start().split_whitespace().next()?;
+    let value = value.trim_end_matches("ms");
+    value.parse::<f64>().ok()?;
+    Some(format!("{}{} ms", if output.as_bytes()[start - 1] == b'<' { "<" } else { "" }, value))
+}
+
+#[cfg(test)]
+mod ping_tests {
+    use super::ping_latency;
+    use super::*;
+    use crate::auth::ApiAuth;
+    use sqlx::PgPool;
+    use tokio::sync::broadcast;
+
+    #[test]
+    fn parses_ping_latency_without_inventing_a_value() {
+        assert_eq!(ping_latency("64 bytes: time=0.024 ms"), Some("0.024 ms".into()));
+        assert_eq!(ping_latency("Reply: time<1ms TTL=128"), Some("<1 ms".into()));
+        assert_eq!(ping_latency("Request timed out"), None);
+    }
+
+    #[sqlx::test]
+    #[ignore = "requires a PostgreSQL test database"]
+    async fn pings_only_a_recorded_system_address(pool: PgPool) {
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO agents (agent_id, token_hash) VALUES ($1, 'ping-test-token')")
+            .bind(id).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO systems (agent_id, computer_name, ip_addresses) VALUES ($1, 'test', ARRAY['127.0.0.1'::inet])")
+            .bind(id).execute(&pool).await.unwrap();
+        let (tx, _) = broadcast::channel(16);
+        let state = AppState { pool, tx, dashboard_origin: "https://systems-monitor.pak".into(), login_limit: std::sync::Arc::new(tokio::sync::Semaphore::new(4)), release_public_key: None };
+        let result = tokio::time::timeout(std::time::Duration::from_secs(4), ping(State(state.clone()), ApiAuth, Path(id)))
+            .await.unwrap().unwrap().0;
+        assert_eq!(result["address"], "127.0.0.1");
+        assert_eq!(result["reachable"], true);
+        assert!(result["latency"].is_string());
+        assert!(matches!(ping(State(state), ApiAuth, Path(Uuid::new_v4())).await, Err(AppError::NotFound)));
+    }
+}
+
 pub async fn remove_system(
     State(state): State<AppState>,
     _auth: ApiAuth,
@@ -162,16 +247,18 @@ pub async fn force_refresh(
     _auth: ApiAuth,
     Path(agent_id): Path<Uuid>,
 ) -> Result<Json<Value>, AppError> {
-    let res = sqlx::query(
+    let generation: Option<(i64,)> = sqlx::query_as(
         "UPDATE systems
          SET force_refresh = true,
              force_refresh_generation = force_refresh_generation + 1
-         WHERE agent_id = $1"
+         WHERE agent_id = $1
+         RETURNING force_refresh_generation"
     )
         .bind(agent_id)
-        .execute(&state.pool)
+        .fetch_optional(&state.pool)
         .await?;
-    if res.rows_affected() == 0 { return Err(AppError::NotFound); }
+    let (generation,) = generation.ok_or(AppError::NotFound)?;
+    let _ = state.tx.send(crate::broadcast::SystemEvent::RefreshRequested { agent_id, generation });
     Ok(Json(json!({ "ok": true })))
 }
 

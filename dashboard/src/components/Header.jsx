@@ -49,6 +49,9 @@ export default function Header({
   filter,
   setFilter,
   onShowAgents,
+  onShowUsers,
+  onShowReleases,
+  role,
   view,
   onViewChange,
 }) {
@@ -114,6 +117,18 @@ export default function Header({
       <div className="flex-1" />
 
       <div className="flex items-center gap-2">
+        {role === "admin" && (
+          <>
+            <button onClick={onShowUsers} className="text-xs px-2 py-3 border hover:opacity-80"
+              style={{ borderColor: "var(--border-bright)", color: "var(--fg-dim)" }}>
+              USERS
+            </button>
+            <button onClick={onShowReleases} className="text-xs px-2 py-3 border hover:opacity-80"
+              style={{ borderColor: "var(--border-bright)", color: "var(--fg-dim)" }}>
+              RELEASES
+            </button>
+          </>
+        )}
         <button
           onClick={() => onViewChange(view === "reports" ? "systems" : "reports")}
           className="text-xs px-2 py-3 border hover:opacity-80 cursor-pointer"

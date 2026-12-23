@@ -27,6 +27,7 @@ async fn main_loop(mut shutdown_rx: watch::Receiver<bool>) -> Result<()> {
     let cfg = Config::load().context("load config")?;
     let client = ReportClient::new(&cfg)?;
     let mut st = State::load_or_enroll(&cfg, &client).await.context("enroll")?;
+    let (mut refresh_rx, refresh_task) = client.watch_refresh(&st);
 
     info!(agent_id = %st.agent_id, "agent ready");
 
@@ -46,9 +47,20 @@ async fn main_loop(mut shutdown_rx: watch::Receiver<bool>) -> Result<()> {
             error!("tick: {e:#}");
         }
 
-        if !wait_for_next_tick(&mut shutdown_rx, hb_dur).await { break; }
+        tokio::select! {
+            keep_running = wait_for_next_tick(&mut shutdown_rx, hb_dur) => {
+                if !keep_running { break; }
+            }
+            changed = refresh_rx.changed() => {
+                if changed.is_err() {
+                    error!("refresh command channel closed");
+                    break;
+                }
+            }
+        }
     }
 
+    refresh_task.abort();
     info!("shutdown");
     Ok(())
 }

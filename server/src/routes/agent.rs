@@ -1,4 +1,4 @@
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::header::AUTHORIZATION;
 use axum::http::HeaderMap;
 use axum::Json;
@@ -65,11 +65,50 @@ pub struct HeartbeatReq {
     #[allow(dead_code)] pub agent_id: Uuid,
     #[serde(default)] pub session: Option<SessionObservation>,
     #[serde(default)] pub uptime_secs: Option<i64>,
+    #[serde(default)] pub agent_version: Option<String>,
+    #[serde(default)] pub update_target: Option<String>,
+    #[serde(default)] pub updater_version: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct SessionObservation {
     pub user: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CommandParams {
+    #[serde(default)]
+    pub after: i64,
+}
+
+pub async fn commands(
+    State(state): State<AppState>,
+    auth: AgentAuth,
+    Query(params): Query<CommandParams>,
+) -> Result<Json<Value>, AppError> {
+    let mut rx = state.tx.subscribe();
+    let pending: Option<(i64,)> = sqlx::query_as(
+        "SELECT force_refresh_generation FROM systems \
+         WHERE agent_id = $1 AND force_refresh AND force_refresh_generation > $2"
+    ).bind(auth.agent_id).bind(params.after).fetch_optional(&state.pool).await?;
+    if let Some((generation,)) = pending {
+        return Ok(Json(json!({ "refresh_generation": generation })));
+    }
+
+    let wait = async {
+        loop {
+            match rx.recv().await {
+                Ok(SystemEvent::RefreshRequested { agent_id, generation })
+                    if agent_id == auth.agent_id && generation > params.after => return Some(generation),
+                Ok(_) => {}
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => return None,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+            }
+        }
+    };
+    let generation = tokio::time::timeout(std::time::Duration::from_secs(25), wait)
+        .await.unwrap_or(None);
+    Ok(Json(json!({ "refresh_generation": generation })))
 }
 
 pub async fn heartbeat(
@@ -95,8 +134,21 @@ pub async fn heartbeat(
         None => None,
     };
 
-    sqlx::query("UPDATE agents SET last_seen = now() WHERE agent_id = $1")
+    if req.agent_version.as_ref().is_some_and(|version| version.is_empty() || version.len() > 64) {
+        return Err(AppError::BadRequest("invalid agent version".into()));
+    }
+    if req.update_target.as_deref().is_some_and(|target| !["windows-x86", "windows-x64"].contains(&target)) {
+        return Err(AppError::BadRequest("invalid update target".into()));
+    }
+    if req.updater_version.as_ref().is_some_and(|version| version.is_empty() || version.len() > 64) {
+        return Err(AppError::BadRequest("invalid updater version".into()));
+    }
+
+    sqlx::query("UPDATE agents SET last_seen = now(), agent_version = $2, update_target = $3, updater_version = $4 WHERE agent_id = $1")
         .bind(agent_id)
+        .bind(&req.agent_version)
+        .bind(&req.update_target)
+        .bind(&req.updater_version)
         .execute(&state.pool)
         .await?;
 
@@ -139,6 +191,9 @@ pub async fn heartbeat(
             console_user_logged_in: *logged_in,
             uptime_secs: *uptime,
             last_boot: *boot,
+            agent_version: req.agent_version.clone(),
+            agent_update_target: req.update_target.clone(),
+            updater_version: req.updater_version.clone(),
         });
     }
 
@@ -425,6 +480,7 @@ mod tests {
         let id = Uuid::new_v4();
         let legacy: HeartbeatReq = serde_json::from_value(json!({ "agent_id": id })).unwrap();
         assert!(legacy.session.is_none());
+        assert!(legacy.agent_version.is_none());
         let failed: HeartbeatReq = serde_json::from_value(json!({ "agent_id": id, "session": null })).unwrap();
         assert!(failed.session.is_none());
         let signed_out: HeartbeatReq = serde_json::from_value(json!({
@@ -432,6 +488,49 @@ mod tests {
         })).unwrap();
         assert!(signed_out.session.unwrap().user.is_none());
         assert_eq!(signed_out.uptime_secs, Some(123));
+    }
+
+    #[sqlx::test]
+    #[ignore = "requires a PostgreSQL test database"]
+    async fn refresh_commands_are_delivered_and_version_is_reported(pool: PgPool) {
+        let agent_id = Uuid::new_v4();
+        sqlx::query("INSERT INTO agents (agent_id, token_hash) VALUES ($1, $2)")
+            .bind(agent_id).bind("command-test-token").execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO systems (agent_id, computer_name) VALUES ($1, 'test')")
+            .bind(agent_id).execute(&pool).await.unwrap();
+        let (tx, _) = broadcast::channel(16);
+        let state = AppState { pool, tx, dashboard_origin: "https://systems-monitor.pak".into(), login_limit: std::sync::Arc::new(tokio::sync::Semaphore::new(4)), release_public_key: None };
+        let waiting = tokio::spawn(commands(
+            State(state.clone()), AgentAuth { agent_id }, Query(CommandParams { after: 0 })
+        ));
+        let _ = dashboard::force_refresh(State(state.clone()), ApiAuth, Path(agent_id)).await.unwrap();
+        let result = tokio::time::timeout(std::time::Duration::from_secs(2), waiting)
+            .await.unwrap().unwrap().unwrap().0;
+        assert_eq!(result["refresh_generation"], 1);
+        let pending = commands(State(state.clone()), AgentAuth { agent_id }, Query(CommandParams { after: 0 }))
+            .await.unwrap().0;
+        assert_eq!(pending["refresh_generation"], 1);
+        assert!(tokio::time::timeout(
+            std::time::Duration::from_millis(50),
+            commands(State(state.clone()), AgentAuth { agent_id }, Query(CommandParams { after: 1 }))
+        ).await.is_err());
+        let mut events = state.tx.subscribe();
+        let _ = heartbeat(State(state.clone()), AgentAuth { agent_id }, Json(HeartbeatReq {
+            agent_id, session: None, uptime_secs: None, agent_version: Some("0.2.0".into()),
+            update_target: Some("windows-x64".into()), updater_version: Some("0.1.0".into()),
+        })).await.unwrap();
+        let event = serde_json::to_value(events.recv().await.unwrap()).unwrap();
+        assert_eq!(event["agent_update_target"], "windows-x64");
+        assert_eq!(event["updater_version"], "0.1.0");
+        let snapshot = dashboard::get_one(State(state.clone()), ApiAuth, Path(agent_id)).await.unwrap().0;
+        assert_eq!(snapshot["agent_version"], "0.2.0");
+        assert_eq!(snapshot["agent_update_target"], "windows-x64");
+        assert_eq!(snapshot["updater_version"], "0.1.0");
+        let _ = heartbeat(State(state.clone()), AgentAuth { agent_id }, Json(HeartbeatReq {
+            agent_id, session: None, uptime_secs: None, agent_version: None, update_target: None, updater_version: None,
+        })).await.unwrap();
+        let snapshot = dashboard::get_one(State(state), ApiAuth, Path(agent_id)).await.unwrap().0;
+        assert!(snapshot["agent_version"].is_null());
     }
 
     #[test]
@@ -457,7 +556,7 @@ mod tests {
         sqlx::query("INSERT INTO agents (agent_id, token_hash) VALUES ($1, $2)")
             .bind(agent_id).bind("peripheral-test-token").execute(&pool).await.unwrap();
         let (tx, _) = broadcast::channel(10);
-        let state = AppState { pool, tx };
+        let state = AppState { pool, tx, dashboard_origin: "https://systems-monitor.pak".into(), login_limit: std::sync::Arc::new(tokio::sync::Semaphore::new(4)), release_public_key: None };
 
         async fn report(state: &AppState, id: Uuid, inventory: Value) {
             let system = serde_json::from_value(json!({
@@ -513,7 +612,7 @@ mod tests {
             .await
             .unwrap();
         let (tx, mut rx) = broadcast::channel(10);
-        let state = AppState { pool, tx };
+        let state = AppState { pool, tx, dashboard_origin: "https://systems-monitor.pak".into(), login_limit: std::sync::Arc::new(tokio::sync::Semaphore::new(4)), release_public_key: None };
         let system: SystemPayload = serde_json::from_value(json!({
             "computer_name": "test-host",
             "platform": "Windows",
@@ -574,7 +673,7 @@ mod tests {
         sqlx::query("INSERT INTO agents (agent_id, token_hash) VALUES ($1, $2)")
             .bind(agent_id).bind("session-test-token").execute(&pool).await.unwrap();
         let (tx, mut rx) = broadcast::channel(16);
-        let state = AppState { pool, tx };
+        let state = AppState { pool, tx, dashboard_origin: "https://systems-monitor.pak".into(), login_limit: std::sync::Arc::new(tokio::sync::Semaphore::new(4)), release_public_key: None };
 
         async fn report(state: &AppState, id: Uuid, user: Option<&str>) {
             let system = serde_json::from_value(json!({
@@ -589,6 +688,9 @@ mod tests {
                 agent_id: id,
                 session: session.map(|user| SessionObservation { user: user.map(str::to_owned) }),
                 uptime_secs: uptime,
+                agent_version: None,
+                update_target: None,
+                updater_version: None,
             };
             let _ = heartbeat(State(state.clone()), AgentAuth { agent_id: id }, Json(req)).await.unwrap();
         }
@@ -637,7 +739,7 @@ mod tests {
         report(&state, agent_id, None).await;
         assert_eq!(snapshot(&state, agent_id).await["console_user"], "DOMAIN\\bob");
 
-        let invalid = HeartbeatReq { agent_id, session: None, uptime_secs: Some(-1) };
+        let invalid = HeartbeatReq { agent_id, session: None, uptime_secs: Some(-1), agent_version: None, update_target: None, updater_version: None };
         assert!(matches!(
             heartbeat(State(state), AgentAuth { agent_id }, Json(invalid)).await,
             Err(AppError::BadRequest(_))

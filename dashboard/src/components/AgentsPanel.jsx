@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { listAgents, revokeAgent, reinstateAgent } from '../api'
 import { fmtDate, relTime } from '../lib/format'
 
-export default function AgentsPanel({ apiKey, calendar, onClose }) {
+export default function AgentsPanel({ apiKey, role, calendar, onClose }) {
   const [agents, setAgents] = useState([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState('')
@@ -103,7 +103,7 @@ export default function AgentsPanel({ apiKey, calendar, onClose }) {
                       </span>
                     </td>
                     <td className="px-3 py-1 text-right">
-                      <button
+                      {role === 'admin' && <button
                         onClick={() => toggle(a)}
                         className="px-2 py-1 border text-[10px] hover:opacity-80"
                         style={{
@@ -112,7 +112,7 @@ export default function AgentsPanel({ apiKey, calendar, onClose }) {
                         }}
                       >
                         {a.revoked ? 'REINSTATE' : 'REVOKE'}
-                      </button>
+                      </button>}
                     </td>
                   </tr>
                 ))}

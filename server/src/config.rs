@@ -8,9 +8,14 @@ pub struct Config {
     pub database_url: String,
     #[serde(default = "default_log_level")]
     pub log_level: String,
+    #[serde(default = "default_dashboard_origin")]
+    pub dashboard_origin: String,
+    #[serde(default)]
+    pub release_public_key: Option<String>,
 }
 
 fn default_log_level() -> String { "info".into() }
+fn default_dashboard_origin() -> String { "https://systems-monitor.pak".into() }
 
 impl Config {
     pub fn load() -> Result<Self> {

@@ -4,14 +4,14 @@ use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use sqlx::types::Json as SqlJson;
 
-use crate::auth::ApiAuth;
+use crate::auth::ExternalApiAuth;
 use crate::error::AppError;
 use crate::AppState;
 
 /// GET /api/v1/external/systems — flat inventory list for third-party services.
 pub async fn systems(
     State(state): State<AppState>,
-    _auth: ApiAuth,
+    _auth: ExternalApiAuth,
 ) -> Result<Json<Vec<Value>>, AppError> {
     let sql = format!("{} ORDER BY t.seq_id ASC", crate::db::SYSTEMS_SNAPSHOT_SELECT);
     let rows: Vec<SqlJson<Value>> = sqlx::query_scalar(&sql).fetch_all(&state.pool).await?;

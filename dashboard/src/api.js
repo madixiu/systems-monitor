@@ -3,19 +3,66 @@ export const API_URL = import.meta.env.VITE_API_URL || 'http://172.16.235.235:80
 export async function apiFetch(path, key, opts = {}) {
   const res = await fetch(`${API_URL}${path}`, {
     ...opts,
+    credentials: 'same-origin',
     headers: {
       'Content-Type': 'application/json',
-      'X-API-Key': key,
       ...(opts.headers || {}),
     },
   })
   if (!res.ok) {
+    if (res.status === 401 && typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('pak-session-expired'))
+    }
     const text = await res.text().catch(() => '')
     throw new Error(`${res.status} ${res.statusText}: ${text}`)
   }
   if (res.status === 204) return null
   const ct = res.headers.get('content-type') || ''
   return ct.includes('application/json') ? res.json() : res.text()
+}
+
+export async function login(username, password) {
+  return apiFetch('/api/v1/login', null, { method: 'POST', body: JSON.stringify({ username, password }) })
+}
+
+export async function currentSession() {
+  return apiFetch('/api/v1/session')
+}
+
+export async function logout() {
+  return apiFetch('/api/v1/logout', null, { method: 'POST' })
+}
+
+export async function listUsers() {
+  return apiFetch('/api/v1/users')
+}
+
+export async function createUser(user) {
+  return apiFetch('/api/v1/users', null, { method: 'POST', body: JSON.stringify(user) })
+}
+
+export async function editUser(id, user) {
+  return apiFetch(`/api/v1/users/${id}`, null, { method: 'PUT', body: JSON.stringify(user) })
+}
+
+export async function listReleases() {
+  return apiFetch('/api/v1/releases')
+}
+
+export async function publishRelease(manifest, binaryBase64) {
+  return apiFetch('/api/v1/releases', null, {
+    method: 'POST', body: JSON.stringify({ manifest, binary_base64: binaryBase64 }),
+  })
+}
+
+export async function listUpdateJobs(id) {
+  return apiFetch(`/api/v1/systems/${id}/updates`)
+}
+
+export async function queueUpdate(id, releaseId) {
+  return apiFetch(`/api/v1/systems/${id}/updates`, null, {
+    method: 'POST', body: JSON.stringify({ release_id: releaseId }),
+  })
 }
 
 export async function listSystems(key, filters = {}) {
@@ -39,6 +86,10 @@ export async function getStats(key) {
 
 export async function forceRefresh(key, id) {
   return apiFetch(`/api/v1/systems/${id}/force-refresh`, key, { method: 'POST' })
+}
+
+export async function pingSystem(key, id) {
+  return apiFetch(`/api/v1/systems/${id}/ping`, key, { method: 'POST' })
 }
 
 export async function setMaintenance(key, id, on) {

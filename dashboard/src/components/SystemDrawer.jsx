@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fmtBytes, fmtDate, fmtUptime, userSessionStatus } from "../lib/format";
 import { visiblePeripherals } from "../lib/peripherals";
-import { forceRefresh, setMaintenance, listNotes, addNote, removeSystem } from "../api";
+import { forceRefresh, pingSystem, setMaintenance, listNotes, addNote, removeSystem } from "../api";
+import AgentUpdates from "./AgentUpdates";
 import {
   Monitor,
   Globe,
@@ -81,6 +82,7 @@ export default function SystemDrawer({
   agentId,
   system: sys,
   apiKey,
+  role,
   onClose,
   calendar,
   onMutated,
@@ -93,6 +95,9 @@ export default function SystemDrawer({
   const [busy, setBusy] = useState(false);
   const [swFilter, setSwFilter] = useState("");
   const [actionError, setActionError] = useState("");
+  const [pingResult, setPingResult] = useState("");
+  const activeAgent = useRef(agentId);
+  activeAgent.current = agentId;
 
   useEffect(() => {
     if (!agentId) return;
@@ -103,14 +108,40 @@ export default function SystemDrawer({
 
   useEffect(() => {
     setActionError("");
+    setPingResult("");
+    setBusy(false);
   }, [agentId]);
+
+  async function doPing() {
+    if (!agentId) return;
+    setBusy(true);
+    setPingResult("Pinging…");
+    setActionError("");
+    try {
+      const result = await pingSystem(apiKey, agentId);
+      if (activeAgent.current !== agentId) return;
+      setPingResult(result.reachable
+        ? `${result.address}: reachable${result.latency ? ` · ${result.latency}` : ""}`
+        : `${result.address}: no reply`);
+    } catch (error) {
+      if (activeAgent.current === agentId) {
+        setPingResult("");
+        setActionError(error.message);
+      }
+    } finally {
+      if (activeAgent.current === agentId) setBusy(false);
+    }
+  }
 
   async function doRefresh() {
     if (!agentId) return;
     setBusy(true);
+    setActionError("");
     try {
       await forceRefresh(apiKey, agentId);
       onForceRefresh(agentId);
+    } catch (error) {
+      setActionError(error.message);
     } finally {
       setBusy(false);
     }
@@ -210,9 +241,9 @@ export default function SystemDrawer({
             style={{ borderColor: "var(--border)" }}
           >
             <button
-              onClick={doRefresh}
-              disabled={busy}
-              title="Request a report at the next agent heartbeat"
+              onClick={doPing}
+              disabled={busy || role === "viewer"}
+              title="Ping the system's first recorded IP address from the server"
               className="px-2 py-1 border hover:opacity-80 flex items-center gap-1"
               style={{ borderColor: "var(--red)", color: "var(--red)" }}
             >
@@ -220,7 +251,7 @@ export default function SystemDrawer({
             </button>
             <button
               onClick={doRefresh}
-              disabled={busy}
+              disabled={busy || role === "viewer"}
               className="px-2 py-1 border hover:opacity-80"
               style={{ borderColor: "var(--cyan)", color: "var(--cyan)" }}
             >
@@ -228,7 +259,7 @@ export default function SystemDrawer({
             </button>
             <button
               onClick={doMaint}
-              disabled={busy}
+              disabled={busy || role === "viewer"}
               className="px-2 py-1 border hover:opacity-80"
               style={{
                 borderColor: sys.maintenance ? "var(--amber)" : "var(--fg-dim)",
@@ -239,7 +270,7 @@ export default function SystemDrawer({
             </button>
             <button
               onClick={doRemove}
-              disabled={busy}
+              disabled={busy || role === "viewer"}
               className="px-2 py-1 border hover:opacity-80 flex items-center gap-1 disabled:opacity-50"
               style={{ borderColor: "var(--red)", color: "var(--red)" }}
               title="Permanently remove this system and revoke its agent token"
@@ -248,6 +279,7 @@ export default function SystemDrawer({
               REMOVE
             </button>
             <div className="flex-1" />
+            {pingResult && <span role="status" style={{ color: "var(--fg-dim)" }}>{pingResult}</span>}
             <span style={{ color: "var(--fg-mute)" }}>
               SEEN {fmtDate(sys.last_seen, calendar)}
             </span>
@@ -258,6 +290,7 @@ export default function SystemDrawer({
             ACTION FAILED: {actionError}
           </div>
         )}
+        {sys && role === "admin" && <AgentUpdates key={agentId} system={sys} />}
 
         <div
           className="px-4 py-1 border-b flex gap-3 text-xs"
@@ -427,7 +460,7 @@ export default function SystemDrawer({
                 />
                 <button
                   type="submit"
-                  disabled={busy || !newNote.trim()}
+                  disabled={busy || role === "viewer" || !newNote.trim()}
                   className="mt-2 px-3 py-1 border text-xs hover:opacity-80 disabled:opacity-40"
                   style={{ borderColor: "var(--green)", color: "var(--green)" }}
                 >

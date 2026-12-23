@@ -5,8 +5,9 @@ import {
   relTime,
   fmtDate,
   userSessionStatus,
+  isObservationFresh,
 } from "../lib/format";
-import { RefreshCw } from "lucide-react";
+import { Activity, RefreshCw } from "lucide-react";
 
 export default function HackTable({
   systems,
@@ -70,6 +71,7 @@ export default function HackTable({
             <Th k="last_seen" sort={sort} onSort={onSort} align="right">
               LAST SEEN
             </Th>
+            <th className="text-left px-2 py-1 font-normal">AGENT</th>
             <th className="text-center px-2 py-1 font-normal w-10"></th>
           </tr>
         </thead>
@@ -84,8 +86,9 @@ export default function HackTable({
                   : "offline";
 
             const isSel = selected === s.agent_id;
-            const isPending = pendingRefresh[s.agent_id];
+            const isPending = pendingRefresh[s.agent_id] || s.force_refresh;
             const isFlashing = flashSet[s.agent_id];
+            const heartbeat = !s.last_seen ? "unknown" : isObservationFresh(s) ? "online" : "offline";
 
             const sysDrive = (s.drives || []).find((d) => d.is_system);
             const free = sysDrive?.free ?? s.system_drive_free;
@@ -202,6 +205,13 @@ export default function HackTable({
                   title={fmtDate(s.last_seen, calendar)}
                 >
                   {relTime(s.last_seen)}
+                </td>
+                <td className="px-2 py-1">
+                  <span className="inline-flex items-center gap-1" title={`Agent heartbeat status: ${heartbeat}; not a full health check`}>
+                    <Activity size={14} aria-hidden="true" style={{ color: heartbeat === "online" ? "var(--green)" : heartbeat === "offline" ? "var(--red)" : "var(--amber)" }} />
+                    <span>{s.agent_version ? `v${s.agent_version}` : "unknown"}</span>
+                    <span className="sr-only">Heartbeat status: {heartbeat}</span>
+                  </span>
                 </td>
                 <td className="px-2 py-1 text-center">
                   {isPending && (
