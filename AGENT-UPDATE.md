@@ -1,113 +1,77 @@
-# Updating Windows Agents Through Active Directory
+# Windows agent updater deployment
 
-This project deploys the Windows agent as the `PakMonitorAgent` service. The
-standard rollout source is the NETLOGON share configured in
-[agent/deploy-agent.ps1](./agent/deploy-agent.ps1).
+Test on one noncritical Windows x64 computer first. Complete the
+[pilot checklist](./WINDOWS-UPDATE-PILOT.md) before deploying broadly.
 
-## What the deployment script currently updates
+## Files and trust
 
-The script compares both the source and installed executable and
-`agent.toml` with SHA-256 hashes. When either file changes, it:
-
-1. Stops `PakMonitorAgent`.
-2. Copies each changed file.
-3. Starts the service again.
-
-Therefore:
-
-- Changing only `pak-monitor-agent.exe` updates the executable and restarts the
-  service.
-- Changing only the NETLOGON `agent.toml` updates the local configuration and
-  restarts the service.
-- Changing both files updates both files and restarts the service once.
-- `state.json` is not replaced. This preserves the enrolled agent ID and token.
-
-## Recommended rollout for the current script
-
-### 1. Build the new agent
-
-Build the Windows release binary from the agent project:
-
-```powershell
-cd agent
-cargo build --release --target x86_64-pc-windows-gnu
-```
-
-Copy the resulting binary to the NETLOGON deployment directory using the
-filename expected by the script:
+Place the following files in the protected NETLOGON folder configured in
+[agent/deploy-agent.ps1](./agent/deploy-agent.ps1):
 
 ```text
-\\<domain-controller>\NETLOGON\pak-monitor\pak-monitor-agent.exe
+pak-monitor-agent.exe
+pak-monitor-updater.exe
+agent.toml
+release-root.pub
+deploy-agent.ps1
 ```
 
-Keep the source `agent.toml` available there with the desired defaults, for
-example:
+`release-root.pub` is the release-signing **root public key**, not the HTTPS
+CA certificate. Its contents must match `release_public_key` in the server's
+`server.toml`. The manifest and signed executable for each release are
+uploaded to the dashboard, not copied into the client folder. Never put
+private signing keys in NETLOGON or on clients.
 
-```toml
-[server]
-url = "http://<monitor-server>"
-enrollment_secret = "<shared-enrollment-secret>"
+Computer accounts need read access to the share. Restrict changes to trusted
+administrators: the bootstrap script installs executables and a trust anchor
+from this location as SYSTEM. Ensure clients trust the HTTPS CA separately.
 
-[interval]
-heartbeat_secs = 180
-report_secs = 86400
+## Bootstrap behavior
 
-[log]
-level = "info"
-```
+Run the script with Windows PowerShell 5.1 as SYSTEM through a computer
+startup GPO, or manually as an administrator on the pilot. It:
 
-Do not commit real enrollment secrets to source control.
+- Installs the executable, updater, configuration and root public key **only
+  when missing**. It does not replace existing files on a hash change.
+- Never replaces `state.json` or `signing-state.json`, and initializes signing
+  state only for a new updater installation. A missing signing state on an
+  existing updater requires manual investigation.
+- Rejects a conflicting existing root key and leaves trust recovery to an
+  administrator.
+- Creates the missing services as automatic LocalSystem services and starts
+  them. It does not change an existing agent service's account or path.
+- Leaves an already installed updater and its services untouched on future
+  runs. Agent releases are then managed through the dashboard; the updater
+  binary and client configuration are maintained manually.
 
-### 2. Update the executable through GPO
+For an existing installation, the folder and sensitive files must already
+have trusted ownership and ACLs before running the script. It refuses to
+promote files from an untrusted directory to a SYSTEM service. Secure them
+only after verifying their contents, using the requirements in the
+[README](./README.md#deployment). The script sets the required ACLs on a
+new installation and its newly copied files.
 
-Use the existing computer startup GPO that runs:
+Existing agents are deliberately **not upgraded** by this script. If an old
+agent lacks update support, upgrade it manually while preserving `state.json`,
+then restart it. Changing the NETLOGON configuration does not update an
+existing client's `agent.toml`.
 
-```text
-\\<domain-controller>\NETLOGON\pak-monitor\deploy-agent.ps1
-```
+Publish the updated script and files to NETLOGON before a test reboot. A
+computer startup script runs at startup; `gpupdate /force` alone does not
+guarantee it runs immediately. For a manual test, run the script as an
+administrator, then inspect both services and Windows event logs.
 
-On the next computer policy refresh or reboot, the script detects the changed
-binary, restarts the service, and preserves each machine's `state.json`.
+## Publishing a release
 
-To trigger a policy refresh on a test machine:
+Configure the server with the root public key and restart it. Build an agent
+whose compiled version is newer than the pilot's version, sign its manifest
+with the delegated release key, and upload the binary and manifest through
+the administrator **RELEASES** panel. The server verifies both before adding
+the release. In the client drawer, select a release matching the client's
+reported target and queue it.
 
-```powershell
-gpupdate /force
-Get-Service -Name PakMonitorAgent
-Get-Content C:\ProgramData\PakMonitor\deploy.log -Tail 30
-```
-
-### 3. Apply an `agent.toml` change
-
-Publish the changed `agent.toml` beside the executable on NETLOGON, then run
-the same computer startup GPO or `gpupdate /force`. The updated script copies
-the config by hash and restarts the service. The agent reads `agent.toml` only
-at startup.
-
-Do not overwrite `state.json`; doing so would cause the machine to enroll
-again and create a new server-side agent record.
-
-## Rollout checklist
-
-- [ ] Build and publish the new Windows executable with the expected filename.
-- [ ] Verify the NETLOGON share is readable by computer accounts.
-- [ ] Confirm the source `agent.toml` has the intended server URL and intervals.
-- [ ] Test one workstation before linking or expanding the GPO scope.
-- [ ] Confirm `PakMonitorAgent` is running after `gpupdate /force`.
-- [ ] Confirm `deploy.log` records the update.
-- [ ] Confirm `agent.log` shows the agent ready and a successful report.
-- [ ] Confirm the existing server record remains associated with the same agent ID.
-- [ ] Roll out to the remaining computers.
-
-## Server migration reminder
-
-The recent reliability changes add server migrations:
-
-```text
-server/migrations/0002_report_refresh_reliability.sql
-server/migrations/0003_adjust_offline_threshold.sql
-```
-
-Apply the server migration before relying on refresh generations and the
-24-hour server-side report interval. Updating only the Windows agent does not
-apply server database changes.
+The client must report its update capability on a heartbeat while the updater
+is running. Windows x86 updates are disabled. The server rejects releases that
+are not newer or whose signing generation is retired. See
+[README](./README.md#deployment) for signing commands and
+[WINDOWS-UPDATE-PILOT.md](./WINDOWS-UPDATE-PILOT.md) for verification.

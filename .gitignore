@@ -11,3 +11,13 @@ node_modules/
 dist/
 server.toml
 /deploy.sh
+root-public.key
+root-private.key
+*.key
+*.pem
+*.csr
+*.crt
+*.cer
+*.srl
+*.csr
+release-delegation.json
