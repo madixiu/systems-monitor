@@ -3,6 +3,7 @@ mod broadcast;
 mod config;
 mod db;
 mod error;
+mod reachability;
 mod routes;
 mod users;
 
@@ -73,6 +74,8 @@ async fn main() -> Result<()> {
         login_limit: std::sync::Arc::new(tokio::sync::Semaphore::new(4)),
         release_public_key,
     };
+
+    tokio::spawn(reachability::monitor(state.clone()));
 
     let app = Router::new()
         .route("/api/v1/agent/enroll",    post(routes::agent::enroll))

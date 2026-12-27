@@ -130,45 +130,16 @@ pub async fn ping(
     let ip: std::net::IpAddr = address.parse()
         .map_err(|_| AppError::Internal("invalid recorded IP address".into()))?;
 
-    let mut command = tokio::process::Command::new("ping");
-    command.kill_on_drop(true).env("LC_ALL", "C");
-    #[cfg(target_os = "windows")]
-    command.args(["-n", "1", "-w", "3000"]);
-    #[cfg(not(target_os = "windows"))]
-    command.args(["-n", "-c", "1", "-W", "3"]);
-    command.arg(ip.to_string());
-    let output = match tokio::time::timeout(std::time::Duration::from_secs(4), command.output()).await {
-        Ok(Ok(output)) => output,
-        Ok(Err(error)) => {
-            tracing::error!(%error, "failed to run ping");
-            return Err(AppError::Internal("unable to run ping".into()));
-        }
-        Err(_) => return Ok(Json(json!({ "address": address, "reachable": false, "latency": null }))),
-    };
-    if output.status.success() {
-        let text = String::from_utf8_lossy(&output.stdout);
-        Ok(Json(json!({ "address": address, "reachable": true, "latency": ping_latency(&text) })))
-    } else if output.status.code() == Some(1) {
-        Ok(Json(json!({ "address": address, "reachable": false, "latency": null })))
-    } else {
-        tracing::error!(status = %output.status, stderr = %String::from_utf8_lossy(&output.stderr), "ping failed");
-        Err(AppError::Internal("ping failed".into()))
-    }
-}
-
-fn ping_latency(output: &str) -> Option<String> {
-    let start = output.find("time=")
-        .map(|index| index + 5)
-        .or_else(|| output.find("time<").map(|index| index + 5))?;
-    let value = output[start..].trim_start().split_whitespace().next()?;
-    let value = value.trim_end_matches("ms");
-    value.parse::<f64>().ok()?;
-    Some(format!("{}{} ms", if output.as_bytes()[start - 1] == b'<' { "<" } else { "" }, value))
+    let result = crate::reachability::check_and_record(&state, agent_id, ip, None).await?;
+    Ok(Json(json!({
+        "address": address, "reachable": result.reachable,
+        "latency": result.latency, "checked_at": result.checked_at,
+    })))
 }
 
 #[cfg(test)]
 mod ping_tests {
-    use super::ping_latency;
+    use crate::reachability::ping_latency;
     use super::*;
     use crate::auth::ApiAuth;
     use sqlx::PgPool;
@@ -189,13 +160,20 @@ mod ping_tests {
             .bind(id).execute(&pool).await.unwrap();
         sqlx::query("INSERT INTO systems (agent_id, computer_name, ip_addresses) VALUES ($1, 'test', ARRAY['127.0.0.1'::inet])")
             .bind(id).execute(&pool).await.unwrap();
-        let (tx, _) = broadcast::channel(16);
+        let (tx, mut rx) = broadcast::channel(16);
         let state = AppState { pool, tx, dashboard_origin: "https://systems-monitor.pak".into(), login_limit: std::sync::Arc::new(tokio::sync::Semaphore::new(4)), release_public_key: None };
         let result = tokio::time::timeout(std::time::Duration::from_secs(4), ping(State(state.clone()), ApiAuth, Path(id)))
             .await.unwrap().unwrap().0;
         assert_eq!(result["address"], "127.0.0.1");
         assert_eq!(result["reachable"], true);
         assert!(result["latency"].is_string());
+        assert!(result["checked_at"].is_string());
+        assert!(matches!(rx.try_recv(), Ok(crate::broadcast::SystemEvent::Ping { agent_id, reachable: true, .. }) if agent_id == id));
+        let snapshot: SqlJson<Value> = sqlx::query_scalar(
+            &format!("{} WHERE s.agent_id = $1", crate::db::SYSTEMS_SNAPSHOT_SELECT)
+        ).bind(id).fetch_one(&state.pool).await.unwrap();
+        assert_eq!(snapshot.0["ping_reachable"], true);
+        assert_eq!(snapshot.0["ping_address"], "127.0.0.1");
         assert!(matches!(ping(State(state), ApiAuth, Path(Uuid::new_v4())).await, Err(AppError::NotFound)));
     }
 }

@@ -1,10 +1,19 @@
-import { fmtBytes, fmtPct, isObservationFresh, osFilterGroup, relTime, userSessionStatus } from "./format";
+import { fmtBytes, fmtPct, osFilterGroup, relTime, userSessionStatus } from "./format";
 import { matchesVisiblePeripheral } from "./peripherals";
 
 export function systemStatus(system) {
   if (!system.reported_at) return "new";
   if (system.maintenance) return "maintenance";
   return system.live_state === "online" ? "online" : "offline";
+}
+
+export function heartbeatStatus(system, now = Date.now()) {
+  if (!Object.hasOwn(system, "heartbeat_at")) return "unknown";
+  if (system.heartbeat_at === null) return "offline";
+  const heartbeat = Date.parse(system.heartbeat_at);
+  const threshold = system.offline_threshold_secs;
+  if (!Number.isFinite(heartbeat) || typeof threshold !== "number" || !Number.isFinite(threshold) || threshold < 0) return "unknown";
+  return now - heartbeat <= threshold * 1000 ? "online" : "offline";
 }
 
 export function tableValues(system) {
@@ -29,7 +38,7 @@ export function tableValues(system) {
     total,
     lastSeen: relTime(system.last_seen),
     agent: system.agent_version ? `v${system.agent_version}` : "unknown",
-    heartbeat: !system.last_seen ? "unknown" : isObservationFresh(system) ? "online" : "offline",
+    heartbeat: heartbeatStatus(system),
   };
 }
 

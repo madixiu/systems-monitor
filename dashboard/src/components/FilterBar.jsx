@@ -1,4 +1,4 @@
-import { CircleCheck, CircleOff, Layers, Wrench } from "lucide-react";
+import { CircleCheck, CircleOff, Layers, Wrench, X } from "lucide-react";
 
 const states = [
   { value: "all", label: "All", Icon: Layers, color: "var(--fg)" },
@@ -18,14 +18,27 @@ export default function FilterBar({ filter, setFilter, domains, oses }) {
       style={{ borderColor: 'var(--border)', background: 'var(--bg-panel)' }}
     >
       <span style={{ color: 'var(--green)' }}>&gt;</span>
-      <input
-        type="text"
-        value={filter.q}
-        onChange={(e) => update('q', e.target.value)}
-        placeholder="filter _  (name / ip / mac / domain / user)"
-        className="flex-1 min-w-48 bg-transparent border-b outline-none py-1 text-xs"
-        style={{ borderColor: 'var(--border)', color: 'var(--fg)' }}
-      />
+      <div className="relative flex-1 min-w-48">
+        <input
+          type="text"
+          aria-label="Search systems"
+          value={filter.q}
+          onChange={(e) => update('q', e.target.value)}
+          placeholder="filter _  (name / ip / mac / domain / user)"
+          className="w-full bg-transparent border-b outline-none py-1 pr-8 text-xs"
+          style={{ borderColor: 'var(--border)', color: 'var(--fg)' }}
+        />
+        <button
+          type="button"
+          aria-label="Clear all filters"
+          title="Clear all filters"
+          onClick={() => setFilter({ q: '', domain: '', os: '', state: 'all', peripheralKind: '', peripheralName: '' })}
+          className="absolute inset-y-0 right-0 flex items-center px-2 cursor-pointer hover:opacity-80"
+          style={{ color: 'var(--fg-dim)' }}
+        >
+          <X size={14} aria-hidden="true" />
+        </button>
+      </div>
 
       <select
         aria-label="Peripheral type"

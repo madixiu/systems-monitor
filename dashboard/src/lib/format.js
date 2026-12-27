@@ -86,14 +86,58 @@ export function isStale(iso, thresholdSecs = 90) {
   return Date.now() - d.getTime() > thresholdSecs * 1000
 }
 
+export function hasCurrentPing(system, now = Date.now()) {
+  const seen = Date.parse(system.last_seen)
+  const checked = Date.parse(system.ping_checked_at)
+  return typeof system.ping_reachable === 'boolean' &&
+    system.ping_address === system.ip_addresses?.[0]?.split('/')[0] &&
+    Number.isFinite(checked) && Number.isFinite(seen) && checked >= seen && now - checked <= 600000
+}
+
 export function currentLiveState(system, now = Date.now()) {
   if (system.maintenance) return 'maintenance'
   if (!system.last_seen) return 'never'
   const seen = Date.parse(system.last_seen)
+  if (hasCurrentPing(system, now)) {
+    return system.ping_reachable ? 'online' : 'offline'
+  }
   if (!Number.isFinite(seen) || typeof system.offline_threshold_secs !== 'number') {
     return system.live_state
   }
   return now - seen > system.offline_threshold_secs * 1000 ? 'offline' : 'online'
+}
+
+export function applyPingResult(system, result) {
+  const checked = Date.parse(result.checked_at)
+  const previous = Date.parse(system.ping_checked_at)
+  if (typeof result.reachable !== 'boolean' || !Number.isFinite(checked) ||
+      result.address !== system.ip_addresses?.[0]?.split('/')[0] ||
+      (Number.isFinite(previous) && checked <= previous)) return system
+  return {
+    ...system,
+    ping_reachable: result.reachable,
+    ping_checked_at: result.checked_at,
+    ping_address: result.address,
+  }
+}
+
+export function mergeSystemSnapshot(current, snapshot) {
+  if (!current) return snapshot
+  const oldHeartbeat = Date.parse(current.heartbeat_at)
+  const newHeartbeat = Date.parse(snapshot.heartbeat_at)
+  const merged = Number.isFinite(oldHeartbeat) && (!Number.isFinite(newHeartbeat) || oldHeartbeat > newHeartbeat)
+    ? { ...snapshot, heartbeat_at: current.heartbeat_at }
+    : snapshot
+  return applyPingResult(merged, {
+    reachable: current.ping_reachable,
+    checked_at: current.ping_checked_at,
+    address: current.ping_address,
+  })
+}
+
+export function mergeSystemSnapshots(current, snapshots) {
+  const byId = new Map(current.map((system) => [system.agent_id, system]))
+  return snapshots.map((system) => mergeSystemSnapshot(byId.get(system.agent_id), system))
 }
 
 export function isObservationFresh(system, now = Date.now()) {

@@ -87,6 +87,7 @@ export default function SystemDrawer({
   calendar,
   onMutated,
   onForceRefresh,
+  onPing,
   onRemoved,
 }) {
   const [notes, setNotes] = useState([]);
@@ -119,6 +120,7 @@ export default function SystemDrawer({
     setActionError("");
     try {
       const result = await pingSystem(apiKey, agentId);
+      onPing(agentId, result);
       if (activeAgent.current !== agentId) return;
       setPingResult(result.reachable
         ? `${result.address}: reachable${result.latency ? ` · ${result.latency}` : ""}`

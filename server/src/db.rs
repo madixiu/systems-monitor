@@ -9,7 +9,7 @@ pub const SYSTEMS_SNAPSHOT_SELECT: &str =
     "SELECT to_jsonb(t) || jsonb_build_object('live_state', s.live_state, \
      'offline_threshold', s.offline_threshold, \
      'offline_threshold_secs', EXTRACT(EPOCH FROM s.offline_threshold), \
-     'peripherals', t.raw_json->'peripherals', 'agent_version', a.agent_version, \
+     'peripherals', t.raw_json->'peripherals', 'agent_version', a.agent_version, 'heartbeat_at', a.last_seen, \
      'agent_update_target', a.update_target, 'updater_version', a.updater_version) \
      FROM systems_current s JOIN systems t ON t.agent_id = s.agent_id \
      JOIN agents a ON a.agent_id = s.agent_id";

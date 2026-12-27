@@ -144,12 +144,12 @@ pub async fn heartbeat(
         return Err(AppError::BadRequest("invalid updater version".into()));
     }
 
-    sqlx::query("UPDATE agents SET last_seen = now(), agent_version = $2, update_target = $3, updater_version = $4 WHERE agent_id = $1")
+    let (heartbeat_at,): (DateTime<Utc>,) = sqlx::query_as("UPDATE agents SET last_seen = now(), agent_version = $2, update_target = $3, updater_version = $4 WHERE agent_id = $1 RETURNING last_seen")
         .bind(agent_id)
         .bind(&req.agent_version)
         .bind(&req.update_target)
         .bind(&req.updater_version)
-        .execute(&state.pool)
+        .fetch_one(&state.pool)
         .await?;
 
     let report_interval: Option<(Value,)> = sqlx::query_as(
@@ -187,6 +187,7 @@ pub async fn heartbeat(
         let _ = state.tx.send(SystemEvent::Heartbeat {
             agent_id,
             last_seen: *ts,
+            heartbeat_at,
             console_user: user.clone(),
             console_user_logged_in: *logged_in,
             uptime_secs: *uptime,
@@ -700,13 +701,16 @@ mod tests {
 
         report(&state, agent_id, Some("DOMAIN\\alice")).await;
         rx.recv().await.unwrap();
+        assert!(snapshot(&state, agent_id).await["heartbeat_at"].is_null());
         send(&state, agent_id, Some(Some("DOMAIN\\alice")), Some(90000)).await;
         let s = snapshot(&state, agent_id).await;
+        assert!(s["heartbeat_at"].is_string());
         assert_eq!(s["console_user"], "DOMAIN\\alice");
         assert_eq!(s["console_user_logged_in"], true);
         assert_eq!(s["uptime_secs"], 90000);
         match rx.recv().await.unwrap() {
-            SystemEvent::Heartbeat { console_user, console_user_logged_in, uptime_secs, last_boot, .. } => {
+            SystemEvent::Heartbeat { heartbeat_at, console_user, console_user_logged_in, uptime_secs, last_boot, .. } => {
+                assert_eq!(DateTime::parse_from_rfc3339(s["heartbeat_at"].as_str().unwrap()).unwrap(), heartbeat_at);
                 assert_eq!(console_user.as_deref(), Some("DOMAIN\\alice"));
                 assert_eq!(console_user_logged_in, Some(true));
                 assert_eq!(uptime_secs, Some(90000));
@@ -722,11 +726,13 @@ mod tests {
         assert_eq!(s["uptime_secs"], 30);
         report(&state, agent_id, None).await;
         let s = snapshot(&state, agent_id).await;
+        let last_heartbeat = s["heartbeat_at"].clone();
         assert_eq!(s["console_user"], "DOMAIN\\alice");
         assert_eq!(s["console_user_logged_in"], false);
         assert_eq!(s["uptime_secs"], 30);
         report(&state, agent_id, Some("stale-user")).await;
         assert_eq!(snapshot(&state, agent_id).await["console_user"], "DOMAIN\\alice");
+        assert_eq!(snapshot(&state, agent_id).await["heartbeat_at"], last_heartbeat);
 
         send(&state, agent_id, Some(Some("DOMAIN\\bob")), None).await;
         let s = snapshot(&state, agent_id).await;

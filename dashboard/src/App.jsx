@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { API_URL, listSystems, getStats, currentSession, exportSystemsTable, logout as endSession } from "./api";
-import { currentLiveState, osFilterGroup } from "./lib/format";
+import { applyPingResult, currentLiveState, mergeSystemSnapshot, mergeSystemSnapshots, osFilterGroup } from "./lib/format";
 import { filterSystems, sortSystems, tableExportRows } from "./lib/systemsTable";
 import KeyGate from "./components/KeyGate";
 import Header from "./components/Header";
@@ -87,7 +87,7 @@ export default function App() {
         listSystems(apiKey),
         getStats(apiKey),
       ]);
-      setSystems(sys.items || []);
+      setSystems((current) => mergeSystemSnapshots(current, sys.items || []));
       setInventoryRevision((value) => value + 1);
       setStats(st);
     } catch (e) {
@@ -99,12 +99,17 @@ export default function App() {
     if (!apiKey) return;
     let es;
     let retry;
+    let hasConnected = false;
 
     function connect() {
       es = new EventSource(
         `${API_URL}/api/v1/stream`,
       );
-      es.onopen = () => setConnected(true);
+      es.onopen = () => {
+        setConnected(true);
+        if (hasConnected) refreshAll();
+        hasConnected = true;
+      };
       es.onerror = () => {
         setConnected(false);
         es.close();
@@ -121,7 +126,7 @@ export default function App() {
               const idx = cur.findIndex((x) => x.agent_id === s.agent_id);
               if (idx === -1) return [...cur, s];
               const copy = cur.slice();
-              copy[idx] = s;
+              copy[idx] = mergeSystemSnapshot(cur[idx], s);
               return copy;
             });
             setPendingRefresh((p) => {
@@ -134,14 +139,18 @@ export default function App() {
             getStats(apiKey)
               .then(setStats)
               .catch(() => {});
+          } else if (data.kind === "ping") {
+            updatePing(data.agent_id, data);
           } else if (data.kind === "heartbeat") {
-            const { agent_id, last_seen, console_user, console_user_logged_in, uptime_secs, last_boot, agent_version, agent_update_target, updater_version } = data;
+            const { agent_id, last_seen, heartbeat_at, console_user, console_user_logged_in, uptime_secs, last_boot, agent_version, agent_update_target, updater_version } = data;
             setSystems((cur) => {
               const idx = cur.findIndex((x) => x.agent_id === agent_id);
               if (idx === -1) return cur;
               const copy = cur.slice();
               copy[idx] = {
                 ...copy[idx], last_seen,
+                ...(Object.hasOwn(data, "heartbeat_at") &&
+                  (!copy[idx].heartbeat_at || Date.parse(heartbeat_at) > Date.parse(copy[idx].heartbeat_at)) && { heartbeat_at }),
                 ...(Object.hasOwn(data, "agent_version") && { agent_version }),
                 ...(Object.hasOwn(data, "agent_update_target") && { agent_update_target }),
                 ...(Object.hasOwn(data, "updater_version") && { updater_version }),
@@ -265,10 +274,17 @@ export default function App() {
     ));
   }
 
+  function updatePing(agentId, result) {
+    setSystems((current) => current.map((system) =>
+      system.agent_id === agentId ? applyPingResult(system, result) : system
+    ));
+    setNow(Date.now());
+  }
+
   async function afterMutation() {
     try {
       const sys = await listSystems(apiKey);
-      setSystems(sys.items || []);
+      setSystems((current) => mergeSystemSnapshots(current, sys.items || []));
       setInventoryRevision((value) => value + 1);
     } catch (e) {
       console.error(e);
@@ -413,6 +429,7 @@ export default function App() {
         calendar={calendar}
         onMutated={afterMutation}
         onForceRefresh={markRefresh}
+        onPing={updatePing}
         onRemoved={afterRemoval}
       />
       {showAgents && (

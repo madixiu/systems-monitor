@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
-import { currentLiveState, fmtUptime, osFilterGroup, userSessionStatus } from '../src/lib/format.js'
+import { applyPingResult, currentLiveState, fmtUptime, mergeSystemSnapshots, osFilterGroup, userSessionStatus } from '../src/lib/format.js'
 
 const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
 after(() => vite.close())
@@ -18,7 +18,7 @@ const { default: ReportPage } = await vite.ssrLoadModule('/src/components/Report
 const { default: MonitorsPage, sortByMonitorCount, sortByPeripheralCount, normalizePrinterName, printerConnection } = await vite.ssrLoadModule('/src/components/MonitorsPage.jsx')
 const { matchesVisiblePeripheral, visiblePeripherals } = await vite.ssrLoadModule('/src/lib/peripherals.js')
 const { listSystems, removeSystem, pingSystem, listUpdateJobs, queueUpdate, exportSystemsTable } = await vite.ssrLoadModule('/src/api.js')
-const { filterSystems, sortSystems, tableExportRows } = await vite.ssrLoadModule('/src/lib/systemsTable.js')
+const { filterSystems, heartbeatStatus, sortSystems, tableExportRows } = await vite.ssrLoadModule('/src/lib/systemsTable.js')
 
 function renderSystem(system) {
   return renderToStaticMarkup(createElement(SystemDrawer, {
@@ -113,15 +113,27 @@ test('state buttons and OS selector update the active filters', () => {
     return [node, ...Array.from([node.props?.children].flat(Infinity)).flatMap(descendants)]
   }
   const nodes = descendants(tree)
-  const online = nodes.find((node) => node.type === 'button' && node.props.children.includes('Online'))
+  const online = nodes.find((node) => node.type === 'button' && Array.isArray(node.props.children) && node.props.children.includes('Online'))
   online.props.onClick()
   assert.equal(filter.state, 'online')
-  const all = nodes.find((node) => node.type === 'button' && node.props.children.includes('All'))
+  const all = nodes.find((node) => node.type === 'button' && Array.isArray(node.props.children) && node.props.children.includes('All'))
   all.props.onClick()
   assert.equal(filter.state, 'all')
   const os = nodes.find((node) => node.props?.['aria-label'] === 'Operating system')
   os.props.onChange({ target: { value: 'Windows 10' } })
   assert.equal(filter.os, 'Windows 10')
+})
+
+test('clears all system filters and search fields', () => {
+  let filter = { q: 'host', domain: 'work', os: 'Linux', state: 'offline', peripheralKind: 'printer', peripheralName: 'HP' }
+  const tree = FilterBar({ filter, setFilter: (next) => { filter = next }, domains: [], oses: [] })
+  const search = tree.props.children.find((child) => child?.type === 'div' && child.props.className?.includes('relative'))
+  const button = search.props.children.find((child) => child?.props?.['aria-label'] === 'Clear all filters')
+  const html = renderToStaticMarkup(createElement(FilterBar, { filter, setFilter: () => {}, domains: [], oses: [] }))
+  assert.match(html, /aria-label="Clear all filters"[^>]*>.*?lucide-x/)
+  assert.doesNotMatch(html, />CLEAR FILTERS</)
+  button.props.onClick()
+  assert.deepEqual(filter, { q: '', domain: '', os: '', state: 'all', peripheralKind: '', peripheralName: '' })
 })
 
 test('exposes existing and new themes and shows the selected theme', () => {
@@ -403,16 +415,30 @@ test('pings through the dedicated authenticated endpoint', async () => {
   }
 })
 
-test('shows agent version and heartbeat health without claiming full health', () => {
-  const render = (agentVersion, lastSeen) => renderToStaticMarkup(createElement(HackTable, {
-    systems: [{ agent_id: 'a', computer_name: 'test', reported_at: lastSeen, last_seen: lastSeen,
-      offline_threshold_secs: 600, agent_version: agentVersion }],
+test('shows heartbeat icon independently of ping and system reports', () => {
+  const now = Date.now()
+  const recent = new Date(now - 1000).toISOString()
+  const stale = new Date(now - 601000).toISOString()
+  const render = (heartbeat, liveState) => renderToStaticMarkup(createElement(HackTable, {
+    systems: [{ agent_id: 'a', computer_name: 'test', reported_at: recent, last_seen: recent,
+      heartbeat_at: heartbeat, live_state: liveState, offline_threshold_secs: 600, agent_version: '0.2.0' }],
     pendingRefresh: {}, flashSet: {}, sort: {}, calendar: 'gregorian',
   }))
-  const online = render('0.2.0', new Date().toISOString())
+  const online = render(recent, 'offline')
   assert.match(online, /v0\.2\.0/)
-  assert.match(online, /Agent heartbeat status: online; not a full health check/)
-  assert.match(render(null, null), /Heartbeat status: unknown/)
+  assert.match(online, /Agent heartbeat status: online; last heartbeat:/)
+  assert.match(online, /class="lucide lucide-activity"[^>]*style="color:var\(--green\)"/)
+  const offline = render(stale, 'online')
+  assert.match(offline, /Agent heartbeat status: offline; last heartbeat:/)
+  assert.match(offline, /class="lucide lucide-activity"[^>]*style="color:var\(--red\)"/)
+  assert.match(render(null, 'online'), /class="lucide lucide-activity"[^>]*style="color:var\(--red\)"/)
+  assert.equal(heartbeatStatus({ last_seen: recent, live_state: 'online', offline_threshold_secs: 600 }), 'unknown')
+  assert.equal(heartbeatStatus({ heartbeat_at: recent }, now), 'unknown')
+  assert.equal(heartbeatStatus({ heartbeat_at: 'invalid', offline_threshold_secs: 600 }, now), 'unknown')
+  assert.equal(heartbeatStatus({ heartbeat_at: recent, offline_threshold_secs: 600 }, now), 'online')
+  assert.equal(heartbeatStatus({ heartbeat_at: stale, offline_threshold_secs: 600 }, now), 'offline')
+  const [merged] = mergeSystemSnapshots([{ agent_id: 'a', heartbeat_at: recent }], [{ agent_id: 'a', heartbeat_at: stale }])
+  assert.equal(merged.heartbeat_at, recent)
 })
 
 test('sorts agent versions numerically and keeps unknown versions last', () => {
@@ -457,7 +483,7 @@ test('shows status lights beside hostnames without a status header', () => {
 test('exports the displayed rows in order with readable icon statuses', () => {
   const systems = [
     { computer_name: 'B', agent_version: '0.10.0', reported_at: 'yes', live_state: 'online',
-      last_seen: new Date().toISOString(), offline_threshold_secs: 600, console_user: 'DOMAIN\\alice',
+      last_seen: new Date().toISOString(), heartbeat_at: new Date().toISOString(), offline_threshold_secs: 600, console_user: 'DOMAIN\\alice',
       console_user_logged_in: true, ip_addresses: ['192.0.2.1', '192.0.2.2'], mac_addresses: ['aa:bb'],
       os_name: 'Windows', os_build: '42', cpu_model: 'Test CPU @ 3GHz', ram_bytes: 1073741824,
       drives: [{ is_system: true, free: 50, total: 100 }] },
@@ -630,6 +656,35 @@ test('uses the server offline threshold rather than a fixed heartbeat interval',
   assert.equal(currentLiveState({ ...system, maintenance: true }, now), 'maintenance')
   assert.equal(currentLiveState({ ...system, last_seen: null }, now), 'never')
   assert.equal(currentLiveState({ ...system, offline_threshold_secs: undefined }, now), 'online')
+})
+
+test('uses the newest valid ping for status without confusing it with agent heartbeat', () => {
+  const now = Date.parse('2026-01-01T00:10:00Z')
+  const system = {
+    agent_id: 'a', reported_at: '2026-01-01T00:00:00Z',
+    last_seen: '2026-01-01T00:04:00Z', offline_threshold_secs: 600,
+    live_state: 'online', ip_addresses: ['192.0.2.1'],
+  }
+  const down = applyPingResult(system, { reachable: false, address: '192.0.2.1', checked_at: '2026-01-01T00:09:00Z' })
+  assert.equal(currentLiveState(down, now), 'offline')
+  const up = applyPingResult(down, { reachable: true, address: '192.0.2.1', checked_at: '2026-01-01T00:10:00Z' })
+  assert.equal(currentLiveState(up, now), 'online')
+  assert.equal(currentLiveState({ ...up, last_seen: '2026-01-01T00:10:01Z' }, now + 1000), 'online')
+  assert.equal(currentLiveState({ ...down, last_seen: '2026-01-01T00:09:01Z' }, now), 'online')
+  assert.equal(currentLiveState({ ...down, maintenance: true }, now), 'maintenance')
+  assert.equal(currentLiveState({ ...down, ip_addresses: ['192.0.2.2'] }, now), 'online')
+  assert.equal(currentLiveState(down, now + 601000), 'offline')
+  assert.equal(applyPingResult(up, { reachable: false, address: '192.0.2.1', checked_at: '2026-01-01T00:09:00Z' }), up)
+  assert.equal(applyPingResult(up, { reachable: false, address: '192.0.2.2', checked_at: '2026-01-01T00:11:00Z' }), up)
+  assert.equal(currentLiveState({ ...down, ip_addresses: ['192.0.2.1/32'] }, now), 'offline')
+  const [merged] = mergeSystemSnapshots([up], [system])
+  assert.equal(currentLiveState(merged, now), 'online')
+  assert.equal(merged.ping_checked_at, up.ping_checked_at)
+  const html = renderToStaticMarkup(createElement(HackTable, {
+    systems: [{ ...down, live_state: currentLiveState(down, now) }],
+    pendingRefresh: {}, flashSet: {}, sort: {}, calendar: 'gregorian',
+  }))
+  assert.match(html, /aria-label="System status: offline"/)
 })
 
 test('advances uptime from the last boot while online and freezes it when offline', () => {

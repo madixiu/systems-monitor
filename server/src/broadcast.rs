@@ -5,6 +5,13 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind")]
 pub enum SystemEvent {
+    #[serde(rename = "ping")]
+    Ping {
+        agent_id: Uuid,
+        reachable: bool,
+        checked_at: chrono::DateTime<chrono::Utc>,
+        address: String,
+    },
     #[serde(rename = "update_requested")]
     UpdateRequested {
         agent_id: Uuid,
@@ -30,6 +37,7 @@ pub enum SystemEvent {
     Heartbeat {
         agent_id: Uuid,
         last_seen: chrono::DateTime<chrono::Utc>,
+        heartbeat_at: chrono::DateTime<chrono::Utc>,
         console_user: Option<String>,
         console_user_logged_in: Option<bool>,
         uptime_secs: Option<i64>,

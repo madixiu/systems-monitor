@@ -1,4 +1,4 @@
-import { diskColor, fmtDate } from "../lib/format";
+import { diskColor, fmtDate, hasCurrentPing } from "../lib/format";
 import { tableValues } from "../lib/systemsTable";
 import { Activity, RefreshCw } from "lucide-react";
 
@@ -106,7 +106,7 @@ export default function HackTable({
                   className="px-2 py-1 glow-soft truncate max-w-45"
                   title={s.fqdn}
                 >
-                  <StatusDot state={value.status} />
+                  <StatusDot state={value.status} pingAt={hasCurrentPing(s) && !s.maintenance ? s.ping_checked_at : null} calendar={calendar} />
                   {s.computer_name}
                   {s.maintenance && (
                     <span
@@ -174,7 +174,7 @@ export default function HackTable({
                   {value.lastSeen}
                 </td>
                 <td className="px-2 py-1">
-                  <span className="inline-flex items-center gap-1" title={`Agent heartbeat status: ${value.heartbeat}; not a full health check`}>
+                  <span className="inline-flex items-center gap-1" title={`Agent heartbeat status: ${value.heartbeat}; last heartbeat: ${fmtDate(s.heartbeat_at, calendar)}; not a full health check`}>
                     <Activity size={14} aria-hidden="true" style={{ color: value.heartbeat === "online" ? "var(--green)" : value.heartbeat === "offline" ? "var(--red)" : "var(--amber)" }} />
                     <span>{value.agent}</span>
                     <span className="sr-only">Heartbeat status: {value.heartbeat}</span>
@@ -228,7 +228,7 @@ function Th({ k, sort, onSort, align = "left", children }) {
   );
 }
 
-function StatusDot({ state }) {
+function StatusDot({ state, pingAt, calendar }) {
   const color =
     state === "online"
       ? "var(--green)"
@@ -241,7 +241,7 @@ function StatusDot({ state }) {
     <span
       role="img"
       aria-label={`System status: ${state}`}
-      title={`System status: ${state}`}
+      title={`System status: ${state}${pingAt ? ` (ping checked ${fmtDate(pingAt, calendar)})` : " (agent heartbeat)"}`}
       style={{
         display: "inline-block",
         width: 8,
