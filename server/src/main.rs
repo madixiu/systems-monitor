@@ -102,6 +102,8 @@ async fn main() -> Result<()> {
                get(routes::dashboard::get_settings).put(routes::dashboard::put_settings))
         .route("/api/v1/stream",          get(routes::stream::sse))
         .route("/api/v1/export",          get(routes::export::export))
+        .route("/api/v1/export/table",    post(routes::export::export_table)
+            .layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)))
         .route("/api/v1/external/systems", get(routes::external::systems))
         .route("/api/v1/api-keys",
                get(routes::dashboard::list_api_keys).post(routes::dashboard::create_api_key))

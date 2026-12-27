@@ -78,9 +78,13 @@ fn role_level(role: &str) -> u8 {
 
 fn required_role(method: &Method, path: &str) -> u8 {
     if *method == Method::GET {
-        if ["/api/v1/systems", "/api/v1/stats", "/api/v1/stream", "/api/v1/export", "/api/v1/agents"].contains(&path) {
+        if ["/api/v1/systems", "/api/v1/stats", "/api/v1/stream", "/api/v1/agents"].contains(&path) {
             return 1;
         }
+    }
+    if (*method == Method::GET && path == "/api/v1/export") ||
+       (*method == Method::POST && path == "/api/v1/export/table") {
+        return 2;
     }
     if let Some(rest) = path.strip_prefix("/api/v1/systems/") {
         let mut segments = rest.split('/');
@@ -181,5 +185,11 @@ mod tests {
         assert_eq!(required_role(&Method::POST, &format!("/api/v1/systems/{id}/force-refresh")), 2);
         assert_eq!(required_role(&Method::GET, &format!("/api/v1/systems/{id}/new-secret")), 3);
         assert_eq!(required_role(&Method::POST, "/api/v1/releases"), 3);
+        assert_eq!(required_role(&Method::GET, "/api/v1/export"), 2);
+        assert_eq!(required_role(&Method::POST, "/api/v1/export/table"), 2);
+        assert!(role_level("viewer") < required_role(&Method::GET, "/api/v1/export"));
+        assert!(role_level("viewer") < required_role(&Method::POST, "/api/v1/export/table"));
+        assert!(role_level("operator") >= required_role(&Method::POST, "/api/v1/export/table"));
+        assert!(role_level("admin") >= required_role(&Method::POST, "/api/v1/export/table"));
     }
 }

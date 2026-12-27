@@ -1,12 +1,5 @@
-import {
-  fmtBytes,
-  fmtPct,
-  diskColor,
-  relTime,
-  fmtDate,
-  userSessionStatus,
-  isObservationFresh,
-} from "../lib/format";
+import { diskColor, fmtDate } from "../lib/format";
+import { tableValues } from "../lib/systemsTable";
 import { Activity, RefreshCw } from "lucide-react";
 
 export default function HackTable({
@@ -43,7 +36,6 @@ export default function HackTable({
               borderBottom: "1px solid var(--border)",
             }}
           >
-            <th className="text-left px-2 py-1 font-normal w-6"></th>
             <Th k="computer_name" sort={sort} onSort={onSort}>
               HOSTNAME
             </Th>
@@ -71,39 +63,16 @@ export default function HackTable({
             <Th k="last_seen" sort={sort} onSort={onSort} align="right">
               LAST SEEN
             </Th>
-            <th className="text-left px-2 py-1 font-normal">AGENT</th>
+            <Th k="agent" sort={sort} onSort={onSort}>AGENT</Th>
             <th className="text-center px-2 py-1 font-normal w-10"></th>
           </tr>
         </thead>
         <tbody>
           {systems.map((s, i) => {
-            const state = !s.reported_at
-              ? "new"
-              : s.maintenance
-                ? "maintenance"
-                : s.live_state === "online"
-                  ? "online"
-                  : "offline";
-
             const isSel = selected === s.agent_id;
             const isPending = pendingRefresh[s.agent_id] || s.force_refresh;
             const isFlashing = flashSet[s.agent_id];
-            const heartbeat = !s.last_seen ? "unknown" : isObservationFresh(s) ? "online" : "offline";
-
-            const sysDrive = (s.drives || []).find((d) => d.is_system);
-            const free = sysDrive?.free ?? s.system_drive_free;
-            const total = sysDrive?.total ?? s.system_drive_total;
-
-            const ip = (s.ip_addresses && s.ip_addresses[0]) || "—";
-            const mac =
-              s.mac_addresses && s.mac_addresses[0]
-                ? s.mac_addresses[0].toUpperCase()
-                : "—";
-            const rawUser = s.console_user || "";
-            const user = rawUser.includes("\\")
-              ? rawUser.split("\\").pop()
-              : rawUser || "—";
-            const session = userSessionStatus(s);
+            const value = tableValues(s);
 
             return (
               <tr
@@ -133,13 +102,11 @@ export default function HackTable({
                         : "var(--bg-row-alt)";
                 }}
               >
-                <td className="px-2 py-1">
-                  <StatusDot state={state} />
-                </td>
                 <td
                   className="px-2 py-1 glow-soft truncate max-w-45"
                   title={s.fqdn}
                 >
+                  <StatusDot state={value.status} />
                   {s.computer_name}
                   {s.maintenance && (
                     <span
@@ -151,25 +118,25 @@ export default function HackTable({
                   )}
                 </td>
                 <td className="px-2 py-1" style={{ color: "var(--fg-dim)" }}>
-                  {ip}
+                  {value.ip}
                 </td>
                 <td
                   className="px-2 py-1 font-mono text-[11px]"
                   style={{ color: "var(--fg-dim)" }}
-                  title={mac}
+                  title={value.mac}
                 >
-                  {mac}
+                  {value.mac}
                 </td>
                 <td
                   className="px-2 py-1 max-w-45"
                   style={{
-                    color: user === "—" ? "var(--fg-mute)" : "var(--fg-dim)",
+                    color: value.user === "—" ? "var(--fg-mute)" : "var(--fg-dim)",
                   }}
-                  title={`${rawUser || "No user recorded"} · ${session}`}
+                  title={`${value.rawUser || "No user recorded"} · ${value.session}`}
                 >
                   <div className="flex items-center gap-2">
-                    <SessionDot session={session} />
-                    <span className="truncate">{user}</span>
+                    <SessionDot session={value.session} />
+                    <span className="truncate">{value.user}</span>
                   </div>
                 </td>
                 <td
@@ -185,32 +152,32 @@ export default function HackTable({
                   style={{ color: "var(--fg-dim)" }}
                   title={s.cpu_model}
                 >
-                  {shortCpu(s.cpu_model)}
+                  {value.cpu}
                 </td>
                 <td
                   className="px-2 py-1 text-right"
                   style={{ color: "var(--fg-dim)" }}
                 >
-                  {fmtBytes(s.ram_bytes)}
+                  {value.ram}
                 </td>
                 <td
                   className="px-2 py-1 text-right"
-                  style={{ color: diskColor(free, total) }}
+                  style={{ color: diskColor(value.free, value.total) }}
                 >
-                  {fmtPct(free, total)}
+                  {value.disk}
                 </td>
                 <td
                   className="px-2 py-1 text-right"
                   style={{ color: "var(--fg-dim)" }}
                   title={fmtDate(s.last_seen, calendar)}
                 >
-                  {relTime(s.last_seen)}
+                  {value.lastSeen}
                 </td>
                 <td className="px-2 py-1">
-                  <span className="inline-flex items-center gap-1" title={`Agent heartbeat status: ${heartbeat}; not a full health check`}>
-                    <Activity size={14} aria-hidden="true" style={{ color: heartbeat === "online" ? "var(--green)" : heartbeat === "offline" ? "var(--red)" : "var(--amber)" }} />
-                    <span>{s.agent_version ? `v${s.agent_version}` : "unknown"}</span>
-                    <span className="sr-only">Heartbeat status: {heartbeat}</span>
+                  <span className="inline-flex items-center gap-1" title={`Agent heartbeat status: ${value.heartbeat}; not a full health check`}>
+                    <Activity size={14} aria-hidden="true" style={{ color: value.heartbeat === "online" ? "var(--green)" : value.heartbeat === "offline" ? "var(--red)" : "var(--amber)" }} />
+                    <span>{value.agent}</span>
+                    <span className="sr-only">Heartbeat status: {value.heartbeat}</span>
                   </span>
                 </td>
                 <td className="px-2 py-1 text-center">
@@ -247,17 +214,16 @@ function Th({ k, sort, onSort, align = "left", children }) {
   return (
     <th
       className={`${cls} px-2 py-1 font-normal select-none`}
-      style={{ cursor: "pointer" }}
-      onClick={() => onSort(k)}
+      aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
     >
-      <span style={{ color: active ? "var(--fg)" : "var(--fg-dim)" }}>
+      <button type="button" onClick={() => onSort(k)} style={{ color: active ? "var(--fg)" : "var(--fg-dim)", cursor: "pointer" }}>
         {children}
         {active && (
           <span className="ml-1" style={{ color: "var(--green)" }}>
             {sort.dir === "asc" ? "▲" : "▼"}
           </span>
         )}
-      </span>
+      </button>
     </th>
   );
 }
@@ -273,10 +239,14 @@ function StatusDot({ state }) {
           : "var(--red)";
   return (
     <span
+      role="img"
+      aria-label={`System status: ${state}`}
+      title={`System status: ${state}`}
       style={{
         display: "inline-block",
         width: 8,
         height: 8,
+        marginRight: 8,
         borderRadius: "50%",
         background: color,
         boxShadow: state === "online" ? "0 0 6px " + color : "none",
@@ -306,13 +276,4 @@ function SessionDot({ session }) {
       }}
     />
   );
-}
-
-function shortCpu(cpu) {
-  if (!cpu) return "—";
-  return cpu
-    .replace(/\(R\)|\(TM\)|CPU|@.*$/gi, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 28);
 }

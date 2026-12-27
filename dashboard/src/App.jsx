@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { API_URL, listSystems, getStats, currentSession, logout as endSession } from "./api";
+import { API_URL, listSystems, getStats, currentSession, exportSystemsTable, logout as endSession } from "./api";
 import { currentLiveState, osFilterGroup } from "./lib/format";
-import { matchesVisiblePeripheral } from "./lib/peripherals";
+import { filterSystems, sortSystems, tableExportRows } from "./lib/systemsTable";
 import KeyGate from "./components/KeyGate";
 import Header from "./components/Header";
 import FilterBar from "./components/FilterBar";
@@ -39,7 +39,8 @@ export default function App() {
   const [showReleases, setShowReleases] = useState(false);
   const [view, setView] = useState("systems");
   const [inventoryRevision, setInventoryRevision] = useState(0);
-  const [peripheralSearch, setPeripheralSearch] = useState({ ids: null, error: null });
+  const [peripheralSearch, setPeripheralSearch] = useState({ key: null, ids: null, error: null });
+  const [exporting, setExporting] = useState(false);
 
   const [filter, setFilter] = useState({
     q: "",
@@ -51,6 +52,9 @@ export default function App() {
   });
 
   const [sort, setSort] = useState({ key: "computer_name", dir: "asc" });
+  const peripheralActive = Boolean(filter.peripheralKind || filter.peripheralName.trim());
+  const peripheralKey = JSON.stringify([filter.peripheralKind, filter.peripheralName.trim(), inventoryRevision]);
+  const peripheralReady = peripheralSearch.key === peripheralKey && peripheralSearch.ids !== null;
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -161,18 +165,18 @@ export default function App() {
 
   useEffect(() => {
     if (!apiKey || (!filter.peripheralKind && !filter.peripheralName.trim())) {
-      setPeripheralSearch({ ids: null, error: null });
+      setPeripheralSearch({ key: null, ids: null, error: null });
       return;
     }
     let active = true;
-    setPeripheralSearch({ ids: null, error: null });
+    setPeripheralSearch({ key: peripheralKey, ids: null, error: null });
     const timer = setTimeout(() => {
       listSystems(apiKey, filter)
         .then((result) => {
-          if (active) setPeripheralSearch({ ids: new Set(result.items.map((s) => s.agent_id)), error: null });
+          if (active) setPeripheralSearch({ key: peripheralKey, ids: new Set(result.items.map((s) => s.agent_id)), error: null });
         })
         .catch((error) => {
-          if (active) setPeripheralSearch({ ids: null, error: error.message });
+          if (active) setPeripheralSearch({ key: peripheralKey, ids: null, error: error.message });
         });
     }, 250);
     return () => { active = false; clearTimeout(timer); };
@@ -221,103 +225,12 @@ export default function App() {
     return Array.from(s).sort();
   }, [systems]);
 
-  const filtered = useMemo(() => {
-    const q = filter.q.trim().toLowerCase();
-    return currentSystems.filter((s) => {
-      if ((filter.peripheralKind || filter.peripheralName.trim()) && !peripheralSearch.ids?.has(s.agent_id)) return false;
-      if ((filter.peripheralKind || filter.peripheralName.trim()) &&
-          !matchesVisiblePeripheral(s.peripherals, filter.peripheralKind, filter.peripheralName)) return false;
-      if (q) {
-        const hay = [
-          s.computer_name,
-          s.fqdn,
-          s.domain,
-          s.console_user,
-          ...(s.ip_addresses || []),
-          ...(s.mac_addresses || []),
-        ]
-          .join(" ")
-          .toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      if (filter.domain && s.domain !== filter.domain) return false;
-      if (filter.os && osFilterGroup(s) !== filter.os) return false;
-      if (filter.state !== "all") {
-        if (filter.state === "maintenance" && !s.maintenance) return false;
-        if (filter.state === "online") {
-          if (s.maintenance) return false;
-          if (s.live_state !== "online") return false;
-        }
-        if (filter.state === "offline") {
-          if (s.maintenance) return false;
-          if (s.live_state !== "offline") return false;
-        }
-      }
-      return true;
-    });
-  }, [currentSystems, filter, peripheralSearch]);
+  const filtered = useMemo(
+    () => filterSystems(currentSystems, filter, peripheralSearch, peripheralReady),
+    [currentSystems, filter, peripheralSearch, peripheralReady],
+  );
 
-  const sorted = useMemo(() => {
-    const out = filtered.slice();
-    const { key, dir } = sort;
-    const mult = dir === "asc" ? 1 : -1;
-
-    function stateOf(s) {
-      if (!s.reported_at) return 2; // new
-      if (s.maintenance) return 1;
-      return s.live_state === "online" ? 0 : 3;
-    }
-
-    out.sort((a, b) => {
-      let av, bv;
-      switch (key) {
-        case "ip":
-          av = a.ip_addresses?.[0] || "";
-          bv = b.ip_addresses?.[0] || "";
-          break;
-        case "mac":
-          av = a.mac_addresses?.[0] || "";
-          bv = b.mac_addresses?.[0] || "";
-          break;
-        case "user":
-          av = a.console_user || "";
-          bv = b.console_user || "";
-          break;
-        case "os":
-          av = a.os_name || "";
-          bv = b.os_name || "";
-          break;
-        case "cpu":
-          av = a.cpu_model || "";
-          bv = b.cpu_model || "";
-          break;
-        case "ram":
-          av = a.ram_bytes || 0;
-          bv = b.ram_bytes || 0;
-          break;
-        case "disk_free":
-          av = a.system_drive_total
-            ? a.system_drive_free / a.system_drive_total
-            : 0;
-          bv = b.system_drive_total
-            ? b.system_drive_free / b.system_drive_total
-            : 0;
-          break;
-        case "last_seen":
-          av = a.last_seen ? Date.parse(a.last_seen) : 0;
-          bv = b.last_seen ? Date.parse(b.last_seen) : 0;
-          break;
-        case "computer_name":
-        default:
-          av = a.computer_name || "";
-          bv = b.computer_name || "";
-      }
-      if (typeof av === "string") return mult * av.localeCompare(bv);
-      return mult * (av - bv);
-    });
-
-    return out;
-  }, [filtered, sort]);
+  const sorted = useMemo(() => sortSystems(filtered, sort), [filtered, sort]);
 
   const liveStats = useMemo(() => {
     let online = 0,
@@ -388,6 +301,26 @@ export default function App() {
     );
   }
 
+  async function handleExport() {
+    setExporting(true);
+    try {
+      const file = await exportSystemsTable(tableExportRows(sorted));
+      const url = URL.createObjectURL(file);
+      try {
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "systems-table.xlsx";
+        link.click();
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+      }
+    } catch (error) {
+      window.alert(`Excel export failed: ${error.message}`);
+    } finally {
+      setExporting(false);
+    }
+  }
+
   if (checkingSession) return <div role="status">Checking session...</div>;
   if (!apiKey) return <KeyGate onSubmit={setUser} />;
 
@@ -414,9 +347,22 @@ export default function App() {
         domains={domains}
         oses={oses}
       />
-      {(filter.peripheralKind || filter.peripheralName.trim()) && !peripheralSearch.ids && (
+      {view === "systems" && ["operator", "admin"].includes(user.role) && (
+        <div className="px-4 py-1 border-b" style={{ borderColor: "var(--border)" }}>
+          <button
+            type="button"
+            onClick={handleExport}
+            disabled={exporting || (peripheralActive && !peripheralReady)}
+            className="text-xs px-2 py-1 border hover:opacity-80 disabled:opacity-50"
+            style={{ borderColor: "var(--border-bright)", color: "var(--fg-dim)" }}
+          >
+            {exporting ? "EXPORTING..." : "EXPORT EXCEL"}
+          </button>
+        </div>
+      )}
+      {peripheralActive && !peripheralReady && (
         <div role="status" className="px-4 py-1 text-xs" style={{ color: "var(--fg-dim)" }}>
-          {peripheralSearch.error ? `Peripheral search failed: ${peripheralSearch.error}` : "Searching peripherals..."}
+          {peripheralSearch.key === peripheralKey && peripheralSearch.error ? `Peripheral search failed: ${peripheralSearch.error}` : "Searching peripherals..."}
         </div>
       )}
       <div className="flex-1 overflow-hidden">

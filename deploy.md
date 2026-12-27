@@ -115,6 +115,7 @@ Set:
 ```toml
 bind = "127.0.0.1:8080"
 database_url = "postgres://pak:changeme@localhost/pak_monitor"
+release_public_key = "0af9e36781d585b2cbf37f886657c6db7f30fe8f46ebe7e25f8d361b46768a07"
 log_level = "info"
 ```
 

@@ -17,7 +17,8 @@ const { compatibleReleases } = await vite.ssrLoadModule('/src/components/AgentUp
 const { default: ReportPage } = await vite.ssrLoadModule('/src/components/ReportPage.jsx')
 const { default: MonitorsPage, sortByMonitorCount, sortByPeripheralCount, normalizePrinterName, printerConnection } = await vite.ssrLoadModule('/src/components/MonitorsPage.jsx')
 const { matchesVisiblePeripheral, visiblePeripherals } = await vite.ssrLoadModule('/src/lib/peripherals.js')
-const { listSystems, removeSystem, pingSystem, listUpdateJobs, queueUpdate } = await vite.ssrLoadModule('/src/api.js')
+const { listSystems, removeSystem, pingSystem, listUpdateJobs, queueUpdate, exportSystemsTable } = await vite.ssrLoadModule('/src/api.js')
+const { filterSystems, sortSystems, tableExportRows } = await vite.ssrLoadModule('/src/lib/systemsTable.js')
 
 function renderSystem(system) {
   return renderToStaticMarkup(createElement(SystemDrawer, {
@@ -412,6 +413,99 @@ test('shows agent version and heartbeat health without claiming full health', ()
   assert.match(online, /v0\.2\.0/)
   assert.match(online, /Agent heartbeat status: online; not a full health check/)
   assert.match(render(null, null), /Heartbeat status: unknown/)
+})
+
+test('sorts agent versions numerically and keeps unknown versions last', () => {
+  const systems = [
+    { computer_name: 'unknown' },
+    { computer_name: 'newer', agent_version: '0.10.0' },
+    { computer_name: 'older', agent_version: '0.9.0' },
+  ]
+  assert.deepEqual(sortSystems(systems, { key: 'agent', dir: 'asc' }).map((s) => s.computer_name), ['older', 'newer', 'unknown'])
+  assert.deepEqual(sortSystems(systems, { key: 'agent', dir: 'desc' }).map((s) => s.computer_name), ['newer', 'older', 'unknown'])
+  assert.deepEqual(systems.map((s) => s.computer_name), ['unknown', 'newer', 'older'])
+  const prereleases = ['1.0.0', '1.0.0-rc.10', '1.0.0-rc.2', '1.0.0-2', 'unknown']
+    .map((agent_version) => ({ agent_version }))
+  assert.deepEqual(sortSystems(prereleases, { key: 'agent', dir: 'asc' }).map((s) => s.agent_version),
+    ['1.0.0-2', '1.0.0-rc.2', '1.0.0-rc.10', '1.0.0', 'unknown'])
+})
+
+test('shows status lights beside hostnames without a status header', () => {
+  const systems = [
+    { agent_id: 'offline', computer_name: 'Offline host', reported_at: 'yes', live_state: 'offline' },
+    { agent_id: 'new', computer_name: 'New host' },
+    { agent_id: 'maintenance', computer_name: 'Maintenance host', reported_at: 'yes', maintenance: true },
+    { agent_id: 'online', computer_name: 'Online host', reported_at: 'yes', live_state: 'online' },
+  ]
+  const html = renderToStaticMarkup(createElement(HackTable, {
+    systems, pendingRefresh: {}, flashSet: {}, sort: { key: 'agent', dir: 'asc' },
+    onSort: () => {}, calendar: 'gregorian',
+  }))
+  assert.match(html, /aria-sort="ascending"><button[^>]*>AGENT/)
+  assert.doesNotMatch(html, /<th[^>]*>.*?STATUS.*?<\/th>/)
+  for (const [status, color, hostname] of [
+    ['offline', 'red', 'Offline host'],
+    ['new', 'fg-mute', 'New host'],
+    ['maintenance', 'amber', 'Maintenance host'],
+    ['online', 'green', 'Online host'],
+  ]) {
+    assert.match(html, new RegExp(`aria-label="System status: ${status}"[^>]*background:var\\(--${color}\\)[^>]*></span>${hostname}`))
+  }
+  assert.deepEqual(tableExportRows(systems).map((row) => row[0]), ['offline', 'new', 'maintenance', 'online'])
+})
+
+test('exports the displayed rows in order with readable icon statuses', () => {
+  const systems = [
+    { computer_name: 'B', agent_version: '0.10.0', reported_at: 'yes', live_state: 'online',
+      last_seen: new Date().toISOString(), offline_threshold_secs: 600, console_user: 'DOMAIN\\alice',
+      console_user_logged_in: true, ip_addresses: ['192.0.2.1', '192.0.2.2'], mac_addresses: ['aa:bb'],
+      os_name: 'Windows', os_build: '42', cpu_model: 'Test CPU @ 3GHz', ram_bytes: 1073741824,
+      drives: [{ is_system: true, free: 50, total: 100 }] },
+    { computer_name: 'A', maintenance: true, reported_at: 'yes' },
+  ]
+  const rows = tableExportRows(sortSystems(systems, { key: 'computer_name', dir: 'desc' }))
+  assert.deepEqual(rows.map((row) => row[1]), ['B', 'A [MAINT]'])
+  assert.deepEqual(rows[0].slice(0, 9), ['online', 'B', '192.0.2.1', 'AA:BB', 'alice (signed in)', 'Windows 42', 'Test', '1.00 GB', '50%'])
+  assert.equal(rows[0][10], 'v0.10.0 (online)')
+  assert.equal(rows[1][0], 'maintenance')
+  assert.deepEqual(tableExportRows([]), [])
+})
+
+test('exports only the filtered and sorted system snapshot, including peripheral filters', () => {
+  const printer = { printers: [{ name: 'HP Office', port: 'USB001' }], devices: [] }
+  const systems = [
+    { agent_id: 'a', computer_name: 'Alpha', domain: 'work', os_name: 'Windows 11 Pro', live_state: 'online', reported_at: 'yes', peripherals: printer },
+    { agent_id: 'c', computer_name: 'Charlie', domain: 'work', os_name: 'Windows 11 Pro', live_state: 'online', reported_at: 'yes', peripherals: printer },
+    { agent_id: 'b', computer_name: 'Beta', domain: 'work', os_name: 'Windows 11 Pro', live_state: 'offline', reported_at: 'yes', peripherals: printer },
+  ]
+  const filter = { q: '', domain: 'work', os: 'Windows 11', state: 'online', peripheralKind: 'printer', peripheralName: 'HP' }
+  const search = { ids: new Set(['a', 'b', 'c']) }
+  const filtered = filterSystems(systems, filter, search, true)
+  const rows = tableExportRows(sortSystems(filtered, { key: 'computer_name', dir: 'desc' }))
+  assert.deepEqual(rows.map((row) => row[1]), ['Charlie', 'Alpha'])
+  assert.deepEqual(filterSystems(systems, filter, search, false), [])
+  assert.deepEqual(filterSystems(systems, { ...filter, q: 'char' }, search, true).map((s) => s.agent_id), ['c'])
+})
+
+test('downloads a binary table workbook through the authenticated endpoint', async () => {
+  const originalFetch = globalThis.fetch
+  const blob = new Blob(['workbook'])
+  let request
+  globalThis.fetch = async (input, options) => {
+    request = { input, options }
+    return { ok: true, status: 200, blob: async () => blob }
+  }
+  try {
+    const rows = [['online', 'host']]
+    assert.equal(await exportSystemsTable(rows), blob)
+    assert.match(request.input, /\/api\/v1\/export\/table$/)
+    assert.equal(request.options.method, 'POST')
+    assert.equal(request.options.credentials, 'same-origin')
+    assert.deepEqual(JSON.parse(request.options.body), { rows })
+    assert.equal(request.options.responseType, undefined)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
 
 test('limits user and release management navigation to administrators', () => {

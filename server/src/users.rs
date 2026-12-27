@@ -258,6 +258,8 @@ mod tests {
             .route("/api/v1/login", post(login))
             .route("/api/v1/users", get(list))
             .route("/api/v1/stats", get(crate::routes::dashboard::stats))
+            .route("/api/v1/export", get(crate::routes::export::export))
+            .route("/api/v1/export/table", post(crate::routes::export::export_table))
             .route("/api/v1/systems/:id/force-refresh", post(crate::routes::dashboard::force_refresh))
             .route("/api/v1/external/systems", get(crate::routes::external::systems))
             .with_state(state);
@@ -273,6 +275,19 @@ mod tests {
         let viewer = login_cookie(&app, "viewer", password).await;
         let operator = login_cookie(&app, "operator", password).await;
         let admin = login_cookie(&app, "admin", password).await;
+        for (cookie, expected) in [(&viewer, StatusCode::FORBIDDEN), (&operator, StatusCode::OK), (&admin, StatusCode::OK)] {
+            let request = Request::get("/api/v1/export?format=xlsx")
+                .header("cookie", cookie).body(Body::empty()).unwrap();
+            assert_eq!(app.clone().oneshot(request).await.unwrap().status(), expected);
+            let request = Request::post("/api/v1/export/table")
+                .header("cookie", cookie).header("origin", "https://systems-monitor.pak")
+                .header("content-type", "application/json").body(Body::from(r#"{"rows":[]}"#)).unwrap();
+            assert_eq!(app.clone().oneshot(request).await.unwrap().status(), expected);
+        }
+        let request = Request::post("/api/v1/export/table")
+            .header("cookie", &operator).header("origin", "https://attacker.invalid")
+            .header("content-type", "application/json").body(Body::from(r#"{"rows":[]}"#)).unwrap();
+        assert_eq!(app.clone().oneshot(request).await.unwrap().status(), StatusCode::UNAUTHORIZED);
         for (cookie, expected) in [(&viewer, StatusCode::FORBIDDEN), (&operator, StatusCode::FORBIDDEN), (&admin, StatusCode::OK)] {
             let request = Request::get("/api/v1/users").header("cookie", cookie).body(Body::empty()).unwrap();
             assert_eq!(app.clone().oneshot(request).await.unwrap().status(), expected);

@@ -1,8 +1,9 @@
 export const API_URL = import.meta.env.VITE_API_URL || 'http://172.16.235.235:8080'
 
 export async function apiFetch(path, key, opts = {}) {
+  const { responseType, ...fetchOptions } = opts
   const res = await fetch(`${API_URL}${path}`, {
-    ...opts,
+    ...fetchOptions,
     credentials: 'same-origin',
     headers: {
       'Content-Type': 'application/json',
@@ -17,8 +18,17 @@ export async function apiFetch(path, key, opts = {}) {
     throw new Error(`${res.status} ${res.statusText}: ${text}`)
   }
   if (res.status === 204) return null
+  if (responseType === 'blob') return res.blob()
   const ct = res.headers.get('content-type') || ''
   return ct.includes('application/json') ? res.json() : res.text()
+}
+
+export async function exportSystemsTable(rows) {
+  return apiFetch('/api/v1/export/table', null, {
+    method: 'POST',
+    body: JSON.stringify({ rows }),
+    responseType: 'blob',
+  })
 }
 
 export async function login(username, password) {

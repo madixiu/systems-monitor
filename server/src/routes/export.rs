@@ -31,6 +31,65 @@ const HEADERS: &[&str] = &[
     "Main Storage Size", "Domain Name", "Full Computer Name", "Motherboard Name",
 ];
 
+const TABLE_HEADERS: [&str; 11] = [
+    "STATUS", "HOSTNAME", "IP", "MAC", "USER", "OS", "CPU", "RAM", "DISK C:",
+    "LAST SEEN", "AGENT",
+];
+const MAX_TABLE_ROWS: usize = 10_000;
+const MAX_TABLE_CELL_UTF16: usize = 4096;
+
+#[derive(Debug, Deserialize)]
+pub struct TableExport {
+    rows: Vec<[String; TABLE_HEADERS.len()]>,
+}
+
+pub async fn export_table(
+    _auth: ApiAuth,
+    Json(table): Json<TableExport>,
+) -> Result<Response, AppError> {
+    validate_table(&table)?;
+    let bytes = tokio::task::spawn_blocking(move || table_workbook(&table))
+        .await.map_err(|error| {
+            tracing::error!(%error, "table workbook task failed");
+            AppError::Internal("unable to create Excel export".into())
+        })?
+        .map_err(|error| {
+            tracing::error!(%error, "table workbook creation failed");
+            AppError::Internal("unable to create Excel export".into())
+        })?;
+    let mut resp = Response::new(Body::from(bytes));
+    resp.headers_mut().insert(header::CONTENT_TYPE, header::HeaderValue::from_static(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+    resp.headers_mut().insert(header::CONTENT_DISPOSITION, header::HeaderValue::from_static(
+        "attachment; filename=\"systems-table.xlsx\""));
+    Ok(resp)
+}
+
+fn validate_table(table: &TableExport) -> Result<(), AppError> {
+    if table.rows.len() > MAX_TABLE_ROWS {
+        return Err(AppError::BadRequest(format!("table export is limited to {MAX_TABLE_ROWS} rows")));
+    }
+    if table.rows.iter().flatten().any(|cell| cell.encode_utf16().count() > MAX_TABLE_CELL_UTF16) {
+        return Err(AppError::BadRequest(format!("table export cells are limited to {MAX_TABLE_CELL_UTF16} characters")));
+    }
+    Ok(())
+}
+
+fn table_workbook(table: &TableExport) -> Result<Vec<u8>, rust_xlsxwriter::XlsxError> {
+    let mut workbook = rust_xlsxwriter::Workbook::new();
+    let sheet = workbook.add_worksheet();
+    sheet.set_name("Systems")?;
+    for (column, header) in TABLE_HEADERS.iter().enumerate() {
+        sheet.write_string(0, column as u16, *header)?;
+    }
+    for (row, cells) in table.rows.iter().enumerate() {
+        for (column, cell) in cells.iter().enumerate() {
+            sheet.write_string((row + 1) as u32, column as u16, cell)?;
+        }
+    }
+    workbook.save_to_buffer()
+}
+
 pub async fn export(
     State(state): State<AppState>,
     _auth: ApiAuth,
@@ -194,4 +253,46 @@ fn xlsx_response(items: &[Value]) -> Result<Response, anyhow::Error> {
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
     resp.headers_mut().insert(header::CONTENT_DISPOSITION, header::HeaderValue::from_static("attachment; filename=\"systems.xlsx\""));
     Ok(resp)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Cursor, Read};
+
+    fn row(host: &str) -> [String; TABLE_HEADERS.len()] {
+        let mut row = std::array::from_fn(|_| String::new());
+        row[0] = "online".into();
+        row[1] = host.into();
+        row
+    }
+
+    #[test]
+    fn table_workbook_preserves_order_and_writes_literal_text() {
+        let table = TableExport { rows: vec![row("=1+1"), row("second")] };
+        validate_table(&table).unwrap();
+        let bytes = table_workbook(&table).unwrap();
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let mut strings = String::new();
+        archive.by_name("xl/sharedStrings.xml").unwrap().read_to_string(&mut strings).unwrap();
+        let entries: Vec<_> = strings.split("<si>").skip(1).collect();
+        let index = |value: &str| entries.iter().position(|entry| entry.contains(&format!("<t>{value}</t>"))).unwrap();
+        for header in TABLE_HEADERS {
+            assert!(entries.iter().any(|entry| entry.contains(&format!("<t>{header}</t>"))));
+        }
+        let mut sheet = String::new();
+        archive.by_name("xl/worksheets/sheet1.xml").unwrap().read_to_string(&mut sheet).unwrap();
+        assert!(sheet.contains(&format!("r=\"B2\" t=\"s\"><v>{}</v>", index("=1+1"))));
+        assert!(sheet.contains(&format!("r=\"B3\" t=\"s\"><v>{}</v>", index("second"))));
+        assert!(!sheet.contains("<f>"));
+        assert!(table_workbook(&TableExport { rows: vec![] }).is_ok());
+    }
+
+    #[test]
+    fn table_export_rejects_excessive_rows_and_cells() {
+        let too_many = TableExport { rows: vec![row("host"); MAX_TABLE_ROWS + 1] };
+        assert!(matches!(validate_table(&too_many), Err(AppError::BadRequest(_))));
+        let too_long = TableExport { rows: vec![row(&"😀".repeat(MAX_TABLE_CELL_UTF16 / 2 + 1))] };
+        assert!(matches!(validate_table(&too_long), Err(AppError::BadRequest(_))));
+    }
 }
