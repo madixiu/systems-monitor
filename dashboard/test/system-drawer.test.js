@@ -12,6 +12,7 @@ const { PeripheralInventory } = await vite.ssrLoadModule('/src/components/System
 const { default: HackTable } = await vite.ssrLoadModule('/src/components/HackTable.jsx')
 const { default: FilterBar } = await vite.ssrLoadModule('/src/components/FilterBar.jsx')
 const { default: Header } = await vite.ssrLoadModule('/src/components/Header.jsx')
+const { default: AppearanceModal } = await vite.ssrLoadModule('/src/components/AppearanceModal.jsx')
 const { default: ReleasesPanel } = await vite.ssrLoadModule('/src/components/ReleasesPanel.jsx')
 const { compatibleReleases } = await vite.ssrLoadModule('/src/components/AgentUpdates.jsx')
 const { default: ReportPage } = await vite.ssrLoadModule('/src/components/ReportPage.jsx')
@@ -136,17 +137,25 @@ test('clears all system filters and search fields', () => {
   assert.deepEqual(filter, { q: '', domain: '', os: '', state: 'all', peripheralKind: '', peripheralName: '' })
 })
 
-test('exposes existing and new themes and shows the selected theme', () => {
-  const html = renderToStaticMarkup(createElement(Header, {
+test('header opens an appearance modal and the modal lists themes and fonts', () => {
+  const header = renderToStaticMarkup(createElement(Header, {
     stats: { online: 0, offline: 0, maintenance: 0 },
-    theme: 'dracula', calendar: 'gregorian',
+    theme: 'dracula', font: 'inter', calendar: 'gregorian',
   }))
-  assert.match(html, /aria-label="Choose theme"/)
-  assert.match(html, /value="dark"/)
-  assert.match(html, /value="light"/)
-  assert.match(html, /value="dracula" selected/)
-  assert.match(html, /Tokyo Night/)
-  assert.match(html, /Catppuccin Mocha/)
+  assert.match(header, /APPEARANCE/)
+  const modal = renderToStaticMarkup(createElement(AppearanceModal, {
+    open: true, onClose: () => {}, theme: 'dracula', setTheme: () => {}, font: 'inter', setFont: () => {},
+  }))
+  assert.match(modal, /role="dialog"/)
+  assert.match(modal, /data-theme="aurora"/)
+  assert.match(modal, /data-theme="dracula" /)
+  assert.match(modal, /Terminal Dark/)
+  assert.match(modal, /Tokyo Night/)
+  assert.match(modal, /IBM Plex Sans/)
+  assert.match(modal, /Inter/)
+  assert.equal(renderToStaticMarkup(createElement(AppearanceModal, {
+    open: false, onClose: () => {}, theme: 'dracula', setTheme: () => {}, font: 'inter', setFont: () => {},
+  })), '')
 })
 
 test('shows monitor inventory by system and last console user', () => {
@@ -538,10 +547,10 @@ test('limits user and release management navigation to administrators', () => {
   const props = { stats: { online: 0, offline: 0, maintenance: 0 }, theme: 'dark', calendar: 'gregorian' }
   const admin = renderToStaticMarkup(createElement(Header, { ...props, role: 'admin' }))
   const viewer = renderToStaticMarkup(createElement(Header, { ...props, role: 'viewer' }))
-  assert.match(admin, />USERS<\/button>/)
-  assert.match(admin, />RELEASES<\/button>/)
-  assert.doesNotMatch(viewer, />USERS<\/button>/)
-  assert.doesNotMatch(viewer, />RELEASES<\/button>/)
+  assert.match(admin, /MORE/)
+  assert.match(viewer, /MORE/)
+  assert.doesNotMatch(viewer, />USERS</)
+  assert.doesNotMatch(viewer, />RELEASES</)
   const panel = renderToStaticMarkup(createElement(ReleasesPanel, { onClose: () => {} }))
   assert.match(panel, /Uploading a release does not install it/)
 })

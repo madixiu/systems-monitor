@@ -3,6 +3,7 @@ import { API_URL, listSystems, getStats, currentSession, exportSystemsTable, log
 import { applyPingResult, currentLiveState, mergeSystemSnapshot, mergeSystemSnapshots, osFilterGroup } from "./lib/format";
 import { filterSystems, sortSystems, tableExportRows } from "./lib/systemsTable";
 import KeyGate from "./components/KeyGate";
+import { DEFAULT_THEME, DEFAULT_FONT, FONTS } from "./lib/appearance";
 import Header from "./components/Header";
 import FilterBar from "./components/FilterBar";
 import HackTable from "./components/HackTable";
@@ -15,13 +16,17 @@ import MonitorsPage from "./components/MonitorsPage";
 
 const LS_THEME = "pak-monitor-theme";
 const LS_CAL = "pak-monitor-calendar";
+const LS_FONT = "pak-monitor-font";
 
 export default function App() {
   const [user, setUser] = useState(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const apiKey = user ? "session" : "";
   const [theme, setTheme] = useState(
-    () => localStorage.getItem(LS_THEME) || "dark",
+    () => localStorage.getItem(LS_THEME) || DEFAULT_THEME,
+  );
+  const [font, setFont] = useState(
+    () => localStorage.getItem(LS_FONT) || DEFAULT_FONT,
   );
   const [calendar, setCalendar] = useState(
     () => localStorage.getItem(LS_CAL) || "gregorian",
@@ -60,6 +65,12 @@ export default function App() {
     document.documentElement.setAttribute("data-theme", theme);
     localStorage.setItem(LS_THEME, theme);
   }, [theme]);
+
+  useEffect(() => {
+    const valid = FONTS.some((f) => f.value === font) ? font : DEFAULT_FONT;
+    document.documentElement.setAttribute("data-font", valid);
+    localStorage.setItem(LS_FONT, valid);
+  }, [font]);
 
   useEffect(() => {
     localStorage.setItem(LS_CAL, calendar);
@@ -349,6 +360,8 @@ export default function App() {
         setCalendar={setCalendar}
         theme={theme}
         setTheme={setTheme}
+        font={font}
+        setFont={setFont}
         onLogout={logout}
         onShowAgents={() => setShowAgents(true)}
         onShowUsers={() => setShowUsers(true)}

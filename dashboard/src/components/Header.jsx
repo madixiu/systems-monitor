@@ -1,42 +1,31 @@
-import { useEffect, useState } from "react";
-import { Palette } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Bot, CalendarDays, FileText, Menu, Monitor, Palette, Power,
+  Printer, Rocket, ScanLine, Users,
+} from "lucide-react";
 import PakLogo from "./PakLogo";
+import AppearanceModal from "./AppearanceModal";
 
-const themes = [
-  // Core
-  ["dark", "Terminal Dark"],
-  ["light", "Terminal Light"],
+const btnBase = "text-xs px-2 py-2 border hover:opacity-80 cursor-pointer flex items-center gap-1.5 whitespace-nowrap";
 
-  // Light themes
-  ["porcelain", "Porcelain"],
-  ["sage", "Sage"],
-  ["rosewater", "Rosewater"],
-  ["solarized-light", "Solarized Light"],
-  ["github-light", "GitHub Light"],
-  ["catppuccin-latte", "Catppuccin Latte"],
-  ["nord-light", "Nord Light"],
-  ["gruvbox-light", "Gruvbox Light"],
-  ["tokyo-night-light", "Tokyo Night Light"],
-  ["rose-pine-dawn", "Rosé Pine Dawn"],
-  ["everforest-light", "Everforest Light"],
-  ["ayu-light", "Ayu Light"],
-  ["kanagawa-lotus", "Kanagawa Lotus"],
-  ["material-light", "Material Light"],
-  ["one-light", "One Light"],
-  ["dracula-light", "Dracula Light"],
-  ["alucard", "Alucard"],
-
-  // Dark themes
-  ["dracula", "Dracula"],
-  ["nord", "Nord"],
-  ["gruvbox", "Gruvbox Dark"],
-  ["tokyo-night", "Tokyo Night"],
-  ["catppuccin-mocha", "Catppuccin Mocha"],
-  ["one-dark", "One Dark"],
-  ["solarized-dark", "Solarized Dark"],
-  ["monokai", "Monokai"],
-  ["github-dark", "GitHub Dark"],
-];
+function ToolButton({ icon: Icon, label, active = false, onClick, title, ariaLabel }) {
+  return (
+    <button
+      onClick={onClick}
+      title={title || label}
+      aria-label={ariaLabel || label}
+      aria-pressed={active}
+      className={btnBase}
+      style={{
+        borderColor: active ? "var(--green)" : "var(--border-bright)",
+        color: active ? "var(--green)" : "var(--fg-dim)",
+      }}
+    >
+      <Icon size={14} aria-hidden="true" />
+      {label}
+    </button>
+  );
+}
 
 export default function Header({
   stats,
@@ -45,9 +34,9 @@ export default function Header({
   setCalendar,
   theme,
   setTheme,
+  font,
+  setFont,
   onLogout,
-  filter,
-  setFilter,
   onShowAgents,
   onShowUsers,
   onShowReleases,
@@ -56,16 +45,52 @@ export default function Header({
   onViewChange,
 }) {
   const [clock, setClock] = useState(new Date());
+  const [showAppearance, setShowAppearance] = useState(false);
+  const [showMore, setShowMore] = useState(false);
+  const moreRef = useRef(null);
+  const closeAppearance = useCallback(() => setShowAppearance(false), []);
+
   useEffect(() => {
     const t = setInterval(() => setClock(new Date()), 1000);
     return () => clearInterval(t);
   }, []);
+
+  useEffect(() => {
+    if (!showMore) return;
+    const onDown = (e) => {
+      if (moreRef.current && !moreRef.current.contains(e.target)) setShowMore(false);
+    };
+    const onKey = (e) => e.key === "Escape" && setShowMore(false);
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [showMore]);
 
   const pad = (n) => String(n).padStart(2, "0");
   const timeStr = `${pad(clock.getHours())}:${pad(clock.getMinutes())}:${pad(clock.getSeconds())}`;
 
   const total = stats.online + stats.offline;
   const online = stats.online;
+
+  const toggleView = (name) => onViewChange(view === name ? "systems" : name);
+
+  const moreItems = [
+    ...(role === "admin"
+      ? [
+          { icon: Users, label: "Users", onClick: onShowUsers },
+          { icon: Rocket, label: "Releases", onClick: onShowReleases },
+        ]
+      : []),
+    { icon: Bot, label: "Agents", onClick: onShowAgents },
+    {
+      icon: CalendarDays,
+      label: `Calendar: ${calendar === "gregorian" ? "Gregorian" : "Jalali"}`,
+      onClick: () => setCalendar(calendar === "gregorian" ? "jalali" : "gregorian"),
+    },
+  ];
 
   return (
     <div
@@ -116,122 +141,96 @@ export default function Header({
 
       <div className="flex-1" />
 
-      <div className="flex items-center gap-2">
-        {role === "admin" && (
-          <>
-            <button onClick={onShowUsers} className="text-xs px-2 py-3 border hover:opacity-80"
-              style={{ borderColor: "var(--border-bright)", color: "var(--fg-dim)" }}>
-              USERS
-            </button>
-            <button onClick={onShowReleases} className="text-xs px-2 py-3 border hover:opacity-80"
-              style={{ borderColor: "var(--border-bright)", color: "var(--fg-dim)" }}>
-              RELEASES
-            </button>
-          </>
-        )}
-        <button
-          onClick={() => onViewChange(view === "reports" ? "systems" : "reports")}
-          className="text-xs px-2 py-3 border hover:opacity-80 cursor-pointer"
-          style={{
-            borderColor: view === "reports" ? "var(--green)" : "var(--border-bright)",
-            color: view === "reports" ? "var(--green)" : "var(--fg-dim)",
-          }}
-          aria-label={view === "reports" ? "Show systems" : "Show reports"}
-        >
-          {view === "reports" ? "SYSTEMS" : "REPORTS"}
-        </button>
-        <button
-          onClick={() => onViewChange(view === "monitors" ? "systems" : "monitors")}
-          className="text-xs px-2 py-3 border hover:opacity-80 cursor-pointer"
-          style={{
-            borderColor: view === "monitors" ? "var(--green)" : "var(--border-bright)",
-            color: view === "monitors" ? "var(--green)" : "var(--fg-dim)",
-          }}
-          aria-label={view === "monitors" ? "Show systems" : "Show monitors"}
-        >
-          {view === "monitors" ? "SYSTEMS" : "MONITORS"}
-        </button>
-        {["printers", "scanners"].map((item) => (
+      <div className="flex items-center gap-2 flex-wrap">
+        <ToolButton
+          icon={FileText}
+          label="REPORTS"
+          active={view === "reports"}
+          onClick={() => toggleView("reports")}
+          ariaLabel={view === "reports" ? "Show systems" : "Show reports"}
+        />
+        <ToolButton
+          icon={Monitor}
+          label="MONITORS"
+          active={view === "monitors"}
+          onClick={() => toggleView("monitors")}
+          ariaLabel={view === "monitors" ? "Show systems" : "Show monitors"}
+        />
+        <ToolButton
+          icon={Printer}
+          label="PRINTERS"
+          active={view === "printers"}
+          onClick={() => toggleView("printers")}
+          ariaLabel={view === "printers" ? "Show systems" : "Show printers"}
+        />
+        <ToolButton
+          icon={ScanLine}
+          label="SCANNERS"
+          active={view === "scanners"}
+          onClick={() => toggleView("scanners")}
+          ariaLabel={view === "scanners" ? "Show systems" : "Show scanners"}
+        />
+        <ToolButton
+          icon={Palette}
+          label="APPEARANCE"
+          onClick={() => setShowAppearance(true)}
+          title="Themes and fonts"
+        />
+
+        <div className="relative" ref={moreRef}>
           <button
-            key={item}
-            onClick={() => onViewChange(view === item ? "systems" : item)}
-            className="text-xs px-2 py-3 border hover:opacity-80 cursor-pointer"
-            style={{
-              borderColor: view === item ? "var(--green)" : "var(--border-bright)",
-              color: view === item ? "var(--green)" : "var(--fg-dim)",
-            }}
-            aria-label={view === item ? "Show systems" : `Show ${item}`}
+            onClick={() => setShowMore((v) => !v)}
+            aria-haspopup="menu"
+            aria-expanded={showMore}
+            className={btnBase}
+            style={{ borderColor: "var(--border-bright)", color: "var(--fg-dim)" }}
           >
-            {view === item ? "SYSTEMS" : item.toUpperCase()}
+            <Menu size={14} aria-hidden="true" />
+            MORE
           </button>
-        ))}
-        <button
-          onClick={onShowAgents}
-          className="text-xs px-2 py-3 border hover:opacity-80 cursor-pointer"
-          style={{
-            borderColor: "var(--border-bright)",
-            color: "var(--fg-dim)",
-          }}
-          title="Agent registry"
-        >
-          AGENTS
-        </button>
-        <button
-          onClick={() =>
-            setCalendar(calendar === "gregorian" ? "jalali" : "gregorian")
-          }
-          className="text-xs px-2 py-3 border hover:opacity-80 cursor-pointer"
-          style={{
-            borderColor: "var(--border-bright)",
-            color: "var(--fg-dim)",
-          }}
-          title="Toggle calendar"
-        >
-          {calendar === "gregorian" ? "GREG" : "JALALI"}
-        </button>
-        <label
-          className="flex items-center gap-2 px-2 py-2 border"
-          style={{
-            borderColor: "var(--border-bright)",
-            color: "var(--fg-dim)",
-          }}
-          title="Choose theme"
-        >
-          <Palette size={18} aria-hidden="true" />
-          <select
-            aria-label="Choose theme"
-            value={theme}
-            onChange={(event) => setTheme(event.target.value)}
-            className="text-xs cursor-pointer"
-            style={{ background: "var(--bg-panel)", color: "var(--fg)" }}
-          >
-            <optgroup label="Core">
-              {themes.slice(0, 2).map(([value, name]) => (
-                <option key={value} value={value}>{name}</option>
+          {showMore && (
+            <div
+              role="menu"
+              className="absolute right-0 mt-1 z-40 min-w-52 border rounded-md shadow-xl py-1"
+              style={{ background: "var(--bg-panel)", borderColor: "var(--border-bright)" }}
+            >
+              {moreItems.map(({ icon: Icon, label, onClick }) => (
+                <button
+                  key={label}
+                  role="menuitem"
+                  onClick={() => {
+                    setShowMore(false);
+                    onClick();
+                  }}
+                  className="w-full text-left text-xs px-3 py-2 flex items-center gap-2 hover:opacity-70 cursor-pointer"
+                  style={{ color: "var(--fg)" }}
+                >
+                  <Icon size={14} aria-hidden="true" style={{ color: "var(--fg-dim)" }} />
+                  {label}
+                </button>
               ))}
-            </optgroup>
-            <optgroup label="Light">
-              {themes.slice(2, 18).map(([value, name]) => (
-                <option key={value} value={value}>{name}</option>
-              ))}
-            </optgroup>
-            <optgroup label="Dark">
-              {themes.slice(18).map(([value, name]) => (
-                <option key={value} value={value}>{name}</option>
-              ))}
-            </optgroup>
-          </select>
-        </label>
+            </div>
+          )}
+        </div>
+
+        <AppearanceModal
+          open={showAppearance}
+          onClose={closeAppearance}
+          theme={theme}
+          setTheme={setTheme}
+          font={font}
+          setFont={setFont}
+        />
+
         <button
           onClick={onLogout}
-          className="text-2xl px-3 py-1 border hover:opacity-80 cursor-pointer"
-          style={{
-            borderColor: "var(--border-bright)",
-            color: "var(--fg-mute)",
-          }}
+          className="text-xs px-2 py-2 border hover:opacity-80 cursor-pointer flex items-center gap-1.5"
+          style={{ borderColor: "var(--border-bright)", color: "var(--fg-mute)" }}
           title="Logout"
+          aria-label="Logout"
         >
-          ⏻
+          <Power size={14} aria-hidden="true" />
+          LOGOUT
         </button>
       </div>
     </div>

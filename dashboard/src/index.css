@@ -20,9 +20,9 @@
   --red: #ff2a2a;
   --cyan: #00ffff;
 
-  --glow: 0 0 6px rgba(57, 255, 20, 0.6);
-  --glow-soft: 0 0 3px rgba(57, 255, 20, 0.3);
-  --scan-opacity: 0.06;
+  --glow: 0 0 4px rgba(57, 255, 20, 0.35);
+  --glow-soft: 0 0 2px rgba(57, 255, 20, 0.2);
+  --scan-opacity: 0.03;
 }
 
 [data-theme="light"] {
@@ -670,4 +670,47 @@ input, select, textarea { font-family: inherit; }
 
 .copy-text.copied {
   animation: copy-press 0.35s cubic-bezier(0.1, 0.8, 0.2, 1) forwards;
+}
+/* ===== COLORFUL THEMES ===== */
+
+[data-theme="aurora"] {
+  --bg: #0f1224; --bg-panel: #161b33; --bg-row: #131830; --bg-row-alt: #181e38;
+  --bg-hover: #222a4a; --bg-selected: #2a3562;
+  --fg: #e6ecff; --fg-dim: #9aa6d6; --fg-mute: #6b77a8;
+  --border: #262e52; --border-bright: #3c4878;
+  --green: #5eead4; --amber: #fbbf24; --red: #fb7185; --cyan: #38bdf8;
+}
+
+[data-theme="sunset"] {
+  --bg: #1c1116; --bg-panel: #251720; --bg-row: #201319; --bg-row-alt: #281a23;
+  --bg-hover: #34212c; --bg-selected: #472a3a;
+  --fg: #fde9dc; --fg-dim: #d9a58f; --fg-mute: #94705f;
+  --border: #3a2530; --border-bright: #5a3a48;
+  --green: #a3e635; --amber: #fb923c; --red: #f43f5e; --cyan: #f0abfc;
+}
+
+[data-theme="lagoon"] {
+  --bg: #eef7fb; --bg-panel: #ffffff; --bg-row: #f6fbfd; --bg-row-alt: #e4f2f8;
+  --bg-hover: #d6ebf4; --bg-selected: #c4e2ee;
+  --fg: #0c3547; --fg-dim: #3f6a7d; --fg-mute: #6b93a3;
+  --border: #c5e0ea; --border-bright: #8fb9c9;
+  --green: #0e9f6e; --amber: #d97706; --red: #e11d48; --cyan: #0284c7;
+}
+
+[data-theme="meadow"] {
+  --bg: #f4f9ec; --bg-panel: #ffffff; --bg-row: #f8fbf2; --bg-row-alt: #eaf4dc;
+  --bg-hover: #dcecc5; --bg-selected: #cde5b1;
+  --fg: #1f3a14; --fg-dim: #4d6b3a; --fg-mute: #7b9466;
+  --border: #d3e5bd; --border-bright: #9dbb80;
+  --green: #3f8f1f; --amber: #b7791f; --red: #c2410c; --cyan: #0f766e;
+}
+
+/* ===== FONT CHOICES ===== */
+
+html[data-font="inter"] body {
+  font-family: 'Inter', system-ui, sans-serif;
+}
+
+html[data-font="plex"] body {
+  font-family: 'IBM Plex Sans', system-ui, sans-serif;
 }
